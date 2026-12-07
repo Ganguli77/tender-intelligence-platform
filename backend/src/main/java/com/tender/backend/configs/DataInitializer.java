@@ -8,12 +8,17 @@ import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 
 @Component
 public class DataInitializer implements CommandLineRunner {
+
+    private static final String DEFAULT_ADMIN_USERNAME = "admin";
+    private static final String DEFAULT_ADMIN_EMAIL = "admin@nextender.ai";
 
     private final TenderRepository tenderRepository;
     private final UserRepository userRepository;
@@ -1190,14 +1195,41 @@ public class DataInitializer implements CommandLineRunner {
     }
 
     private void seedAdminUser() {
-        userRepository.findByUsername("admin").orElseGet(() -> {
-            User admin = new User();
-            admin.setName("admin");
-            admin.setEmail("admin@nex tender.ai".replace(" ", ""));
-            admin.setPassword("admin123");
-            admin.setRole("ADMIN");
-            return userRepository.save(admin);
-        });
+        Optional<User> usernameMatch = userRepository.findByUsernameIgnoreCase(DEFAULT_ADMIN_USERNAME);
+        Optional<User> emailMatch = userRepository.findByEmailIgnoreCase(DEFAULT_ADMIN_EMAIL);
+
+        if (usernameMatch.isPresent()
+                && emailMatch.isPresent()
+                && !Objects.equals(usernameMatch.get().getId(), emailMatch.get().getId())) {
+            throw new IllegalStateException(
+                    "Cannot seed the default admin: username 'admin' and email '"
+                            + DEFAULT_ADMIN_EMAIL
+                            + "' belong to different users."
+            );
+        }
+
+        Optional<User> existingAdmin = usernameMatch.or(() -> emailMatch);
+        if (existingAdmin.isPresent()) {
+            User admin = existingAdmin.get();
+            if (emailMatch.isPresent()
+                    && usernameMatch.isEmpty()
+                    && User.Role.ADMIN.equals(admin.getRoleEnum())) {
+                Optional<User> existingUsername = userRepository.findByUsernameIgnoreCase(admin.getUsername());
+                if (existingUsername.filter(user -> Objects.equals(user.getId(), admin.getId())).isEmpty()) {
+                    admin.setUsername(DEFAULT_ADMIN_USERNAME);
+                    userRepository.save(admin);
+                }
+            }
+            return;
+        }
+
+        User admin = new User();
+        admin.setName(DEFAULT_ADMIN_USERNAME);
+        admin.setUsername(DEFAULT_ADMIN_USERNAME);
+        admin.setEmail(DEFAULT_ADMIN_EMAIL);
+        admin.setPassword("admin123");
+        admin.setRole("ADMIN");
+        userRepository.save(admin);
     }
 
     private Tender tender(
