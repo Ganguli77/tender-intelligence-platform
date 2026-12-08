@@ -42,6 +42,7 @@ public class AIController {
                 "configured", aiConfig.hasActiveApiKey(),
                 "openAiKeyPresent", !aiConfig.openAiApiKey().isBlank(),
                 "geminiApiKeyPresent", !aiConfig.geminiApiKey().isBlank(),
+                "openRouterApiKeyPresent", aiConfig.hasOpenRouterApiKey(),
                 "geminiProjectPresent", !aiConfig.geminiProjectId().isBlank()
         );
     }

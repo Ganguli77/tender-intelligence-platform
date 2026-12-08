@@ -15,6 +15,8 @@ public class AIConfig {
     private final String provider;
     private final String openAiApiKey;
     private final String openAiModel;
+    private final String openRouterApiKey;
+    private final String openRouterModel;
     private final String geminiApiKey;
     private final String geminiModel;
     private final String geminiProjectId;
@@ -23,20 +25,26 @@ public class AIConfig {
     private final Duration timeout;
 
     public AIConfig(
-            @Value("${ai.provider:${AI_PROVIDER:openai}}") String provider,
+            @Value("${ai.provider:${AI_PROVIDER:gemini}}") String provider,
             @Value("${ai.openai.api-key:${OPENAI_API_KEY:}}") String openAiApiKey,
             @Value("${ai.openai.model:${OPENAI_MODEL:gpt-4o-mini}}") String openAiModel,
+            @Value("${ai.openrouter.api-key:${OPENROUTER_API_KEY:}}") String openRouterApiKey,
+            @Value("${ai.openrouter.model:${OPENROUTER_MODEL:openrouter/free}}") String openRouterModel,
             @Value("${ai.gemini.api-key:${GEMINI_API_KEY:}}") String geminiApiKey,
-            @Value("${ai.gemini.model:${GEMINI_MODEL:gemini-2.0-flash}}") String geminiModel,
+            @Value("${ai.gemini.model:${GEMINI_MODEL:gemini-3.8-flash}}") String geminiModel,
             @Value("${spring.ai.vertex.ai.gemini.project-id:${GEMINI_PROJECT_ID:${GOOGLE_CLOUD_PROJECT:}}}") String geminiProjectId,
             @Value("${spring.ai.vertex.ai.gemini.location:${GEMINI_LOCATION:us-central1}}") String geminiLocation,
             @Value("${spring.ai.vertex.ai.gemini.credentials-uri:${GEMINI_CREDENTIALS_URI:}}") String geminiCredentialsUri,
             @Value("${ai.timeout-seconds:${AI_TIMEOUT_SECONDS:30}}") long timeoutSeconds
     ) {
         this.openAiApiKey = openAiApiKey == null ? "" : openAiApiKey.trim();
-        this.openAiModel = openAiModel;
+        this.openAiModel = openAiModel == null || openAiModel.isBlank() ? "gpt-4o-mini" : openAiModel.trim();
+        this.openRouterApiKey = openRouterApiKey == null ? "" : openRouterApiKey.trim();
+        this.openRouterModel = openRouterModel == null || openRouterModel.isBlank()
+                ? "openrouter/free"
+                : openRouterModel.trim();
         this.geminiApiKey = geminiApiKey == null ? "" : geminiApiKey.trim();
-        this.geminiModel = geminiModel;
+        this.geminiModel = geminiModel == null || geminiModel.isBlank() ? "gemini-3.8-flash" : geminiModel.trim();
         this.geminiProjectId = geminiProjectId == null ? "" : geminiProjectId.trim();
         this.geminiLocation = geminiLocation == null ? "" : geminiLocation.trim();
         this.geminiCredentialsUri = geminiCredentialsUri == null ? "" : geminiCredentialsUri.trim();
@@ -47,13 +55,12 @@ public class AIConfig {
     @PostConstruct
     public void logConfiguration() {
         log.info(
-                "AI configuration loaded: provider={}, activeModel={}, configured={}, openAiKeyPresent={}, geminiApiKeyPresent={}, geminiProjectPresent={}",
+                "AI configuration loaded: provider={}, activeModel={}, geminiApiKeyPresent={}, openRouterApiKeyPresent={}, openAiKeyPresent={}",
                 provider,
                 activeModel(),
-                hasActiveApiKey(),
-                !openAiApiKey.isBlank(),
                 !geminiApiKey.isBlank(),
-                !geminiProjectId.isBlank()
+                !openRouterApiKey.isBlank(),
+                !openAiApiKey.isBlank()
         );
     }
 
@@ -62,11 +69,19 @@ public class AIConfig {
     }
 
     public String activeApiKey() {
-        return "gemini".equals(provider) ? geminiApiKey : openAiApiKey;
+        return switch (provider) {
+            case "gemini" -> geminiApiKey;
+            case "openrouter" -> openRouterApiKey;
+            default -> openAiApiKey;
+        };
     }
 
     public String activeModel() {
-        return "gemini".equals(provider) ? geminiModel : openAiModel;
+        return switch (provider) {
+            case "gemini" -> geminiModel;
+            case "openrouter" -> openRouterModel;
+            default -> openAiModel;
+        };
     }
 
     public String openAiApiKey() {
@@ -75,6 +90,18 @@ public class AIConfig {
 
     public String openAiModel() {
         return openAiModel;
+    }
+
+    public String openRouterApiKey() {
+        return openRouterApiKey;
+    }
+
+    public String openRouterModel() {
+        return openRouterModel;
+    }
+
+    public boolean hasOpenRouterApiKey() {
+        return !openRouterApiKey.isBlank();
     }
 
     public String geminiApiKey() {
@@ -103,22 +130,26 @@ public class AIConfig {
 
     public boolean hasActiveApiKey() {
         if ("gemini".equals(provider)) {
-            return !geminiApiKey.isBlank() || !geminiProjectId.isBlank();
+            return !geminiApiKey.isBlank() || !geminiProjectId.isBlank() || hasOpenRouterApiKey();
+        }
+        if ("openrouter".equals(provider)) {
+            return hasOpenRouterApiKey();
         }
         return !openAiApiKey.isBlank();
     }
 
     private String normalizeProvider(String value) {
-        if (value == null) {
-            return "openai";
-        }
-        String normalized = value.trim().toLowerCase();
+        String normalized = value == null || value.isBlank() ? "gemini" : value.trim().toLowerCase();
         if ("gemini".equals(normalized) || "vertexai".equals(normalized)) {
             return "gemini";
         }
-        if (openAiApiKey.isBlank() && (!geminiApiKey.isBlank() || !geminiProjectId.isBlank())) {
-            return "gemini";
+        if ("openai".equals(normalized)) {
+            return "openai";
         }
-        return "openai";
+        if ("openrouter".equals(normalized)) {
+            return "openrouter";
+        }
+        log.warn("Unknown AI_PROVIDER '{}'; using Gemini.", normalized);
+        return "gemini";
     }
 }

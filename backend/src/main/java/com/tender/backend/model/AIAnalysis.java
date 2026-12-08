@@ -37,6 +37,7 @@ public class AIAnalysis {
 
     private Integer opportunityScore;
     private String riskLevel;
+    @Column(length = 2000)
     private String recommendation;
     private Integer winProbability;
     private String provider;

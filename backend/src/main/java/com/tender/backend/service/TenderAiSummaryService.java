@@ -11,7 +11,7 @@ import org.springframework.stereotype.Service;
 public class TenderAiSummaryService {
 
     public AiTenderSummary summarize(Tender tender) {
-        long daysLeft = daysLeft(tender);
+        Long daysLeft = daysLeft(tender);
         String urgency = urgency(daysLeft);
         String riskLevel = riskLevel(tender, daysLeft);
         int opportunityScore = opportunityScore(tender, daysLeft, riskLevel);
@@ -62,7 +62,7 @@ public class TenderAiSummaryService {
                 );
     }
 
-    private int opportunityScore(Tender tender, long daysLeft, String riskLevel) {
+    private int opportunityScore(Tender tender, Long daysLeft, String riskLevel) {
         int score = 55;
 
         if (tender.getAmountValue() != null) {
@@ -75,14 +75,16 @@ public class TenderAiSummaryService {
             }
         }
 
-        if (daysLeft >= 30) {
-            score += 14;
-        } else if (daysLeft >= 14) {
-            score += 8;
-        } else if (daysLeft >= 0) {
-            score -= 8;
-        } else {
-            score -= 25;
+        if (daysLeft != null) {
+            if (daysLeft >= 30) {
+                score += 14;
+            } else if (daysLeft >= 14) {
+                score += 8;
+            } else if (daysLeft >= 0) {
+                score -= 8;
+            } else {
+                score -= 25;
+            }
         }
 
         if ("High".equals(riskLevel)) {
@@ -98,7 +100,10 @@ public class TenderAiSummaryService {
         return Math.max(1, Math.min(score, 100));
     }
 
-    private String urgency(long daysLeft) {
+    private String urgency(Long daysLeft) {
+        if (daysLeft == null) {
+            return "Unknown";
+        }
         if (daysLeft < 0) {
             return "Expired";
         }
@@ -114,13 +119,23 @@ public class TenderAiSummaryService {
         return "Comfortable";
     }
 
-    private String riskLevel(Tender tender, long daysLeft) {
+    private String riskLevel(Tender tender, Long daysLeft) {
+        boolean hasTenderSignals = daysLeft != null
+                || tender.getAmountValue() != null
+                || (tender.getEligibility() != null && !tender.getEligibility().isEmpty())
+                || (tender.getDocuments() != null && !tender.getDocuments().isEmpty());
+        if (!hasTenderSignals) {
+            return "Unknown";
+        }
+
         int risk = 0;
 
-        if (daysLeft < 0) {
-            risk += 4;
-        } else if (daysLeft <= 10) {
-            risk += 2;
+        if (daysLeft != null) {
+            if (daysLeft < 0) {
+                risk += 4;
+            } else if (daysLeft <= 10) {
+                risk += 2;
+            }
         }
 
         if (tender.getAmountValue() != null && tender.getAmountValue() >= 150_000_000L) {
@@ -144,9 +159,9 @@ public class TenderAiSummaryService {
         return "Low";
     }
 
-    private long daysLeft(Tender tender) {
+    private Long daysLeft(Tender tender) {
         if (tender.getDeadline() == null) {
-            return -1;
+            return null;
         }
 
         return ChronoUnit.DAYS.between(LocalDate.now(), tender.getDeadline());
@@ -186,12 +201,12 @@ public class TenderAiSummaryService {
                 );
     }
 
-    private String deadlineSummary(Tender tender, long daysLeft, String urgency) {
+    private String deadlineSummary(Tender tender, Long daysLeft, String urgency) {
+        if (daysLeft == null) {
+            return "No submission deadline is listed, so confirm the schedule with the buyer before planning work.";
+        }
         if (daysLeft < 0) {
             return "The deadline has passed, so this opportunity is closed unless the buyer reopens it.";
-        }
-        if (tender.getDeadline() == null) {
-            return "No submission deadline is listed, so confirm the schedule with the buyer before planning work.";
         }
 
         String when = daysLeft == 0 ? "today" : "in " + daysLeft + " day(s)";
@@ -208,13 +223,15 @@ public class TenderAiSummaryService {
         return summary.length() > 220 ? summary.substring(0, 217) + "..." : summary;
     }
 
-    private List<String> riskFactors(Tender tender, long daysLeft, String riskLevel) {
+    private List<String> riskFactors(Tender tender, Long daysLeft, String riskLevel) {
         List<String> risks = new ArrayList<>();
 
-        if (daysLeft < 0) {
-            risks.add("Deadline already passed.");
-        } else if (daysLeft <= 7) {
-            risks.add("Very little time remains for compliance and pricing review.");
+        if (daysLeft != null) {
+            if (daysLeft < 0) {
+                risks.add("Deadline already passed.");
+            } else if (daysLeft <= 7) {
+                risks.add("Very little time remains for compliance and pricing review.");
+            }
         }
 
         if (tender.getAmountValue() != null && tender.getAmountValue() >= 150_000_000L) {
@@ -227,10 +244,6 @@ public class TenderAiSummaryService {
 
         if (tender.getDocuments() != null && tender.getDocuments().size() >= 5) {
             risks.add("Large document set increases preparation time.");
-        }
-
-        if (risks.isEmpty()) {
-            risks.add("No major risks are obvious from the available tender data.");
         }
 
         if ("High".equals(riskLevel) && risks.size() < 3) {
@@ -247,14 +260,13 @@ public class TenderAiSummaryService {
             docs.addAll(tender.getDocuments().stream().limit(4).toList());
         }
 
-        if (docs.isEmpty()) {
-            docs.add("No document list provided in the tender data.");
-        }
-
         return docs;
     }
 
-    private String bidRecommendation(int opportunityScore, String riskLevel, long daysLeft) {
+    private String bidRecommendation(int opportunityScore, String riskLevel, Long daysLeft) {
+        if (daysLeft == null) {
+            return "Review the scope and eligibility, then confirm the submission deadline before deciding whether to bid.";
+        }
         if (daysLeft < 0) {
             return "Skip unless the tender is reissued.";
         }
@@ -267,12 +279,15 @@ public class TenderAiSummaryService {
         return "Worth reviewing if the scope and compliance requirements fit your team.";
     }
 
-    private String whyThisMatters(Tender tender, int opportunityScore, String urgency, long daysLeft) {
+    private String whyThisMatters(Tender tender, int opportunityScore, String urgency, Long daysLeft) {
         String title = valueOrDefault(tender.getTitle(), "This tender");
         String value = valueOrDefault(tender.getAmount(), "an unspecified value");
+        String urgencyContext = daysLeft == null
+                ? "an unconfirmed submission deadline"
+                : urgency.toLowerCase() + " deadline urgency";
 
-        return "%s matters because it combines %s, %s urgency, and a %s opportunity score. That makes it important for quick bid triage and ownership."
-                .formatted(title, value, urgency.toLowerCase(), opportunityScore);
+        return "%s is assessed at a rules-based opportunity score of %s. The tender value is %s, with %s. Verify the buyer's instructions before setting bid priorities."
+                .formatted(title, opportunityScore, value, urgencyContext);
     }
 
     private List<String> keyRequirements(Tender tender) {
@@ -282,21 +297,15 @@ public class TenderAiSummaryService {
             requirements.addAll(tender.getEligibility().stream().limit(3).toList());
         }
 
-        if (requirements.isEmpty()) {
-            requirements.add("Verify buyer eligibility criteria before preparing the technical bid.");
-        }
-
-        if (tender.getDocuments() != null && !tender.getDocuments().isEmpty()) {
-            requirements.add("Prepare documents: " + String.join(", ", tender.getDocuments().stream().limit(3).toList()));
-        }
-
         return requirements;
     }
 
-    private List<String> recommendedActions(Tender tender, long daysLeft, String riskLevel) {
+    private List<String> recommendedActions(Tender tender, Long daysLeft, String riskLevel) {
         List<String> actions = new ArrayList<>();
 
-        if (daysLeft >= 0 && daysLeft <= 10) {
+        if (daysLeft == null) {
+            actions.add("Confirm the submission deadline with the buyer before planning bid work.");
+        } else if (daysLeft >= 0 && daysLeft <= 10) {
             actions.add("Start compliance review immediately because the deadline is close.");
         } else if (daysLeft > 10) {
             actions.add("Create a bid calendar with document collection, pricing, and review milestones.");
@@ -329,7 +338,7 @@ public class TenderAiSummaryService {
             int opportunityScore,
             String urgency,
             String riskLevel,
-            long daysLeft,
+            Long daysLeft,
             String idealBidder,
             String winStrategy,
             String scope,

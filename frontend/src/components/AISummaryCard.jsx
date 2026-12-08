@@ -1,55 +1,17 @@
-import { BrainCircuit, CheckCircle2, FileText, ShieldAlert } from "lucide-react";
-import OpportunityScore from "./OpportunityScore";
-import RiskBadge from "./RiskBadge";
+import { BrainCircuit } from "lucide-react";
 
-export default function AISummaryCard({ analysis, summary }) {
-  const source = analysis || summary || {};
-  const eligibility = source.eligibilityRequirements || source.keyRequirements || [];
-  const risks = source.riskFactors || [];
-  const actions = source.recommendedActions || [];
+export default function AISummaryCard({ analysis }) {
+  if (!analysis?.summary) return null;
 
   return (
-    <section className="ai-summary-card">
-      <div className="ai-summary-card__head">
-        <span><BrainCircuit size={18} /> AI Tender Intelligence</span>
-        <RiskBadge level={source.riskLevel} />
-      </div>
-
-      <div className="ai-summary-card__body">
-        <OpportunityScore score={source.opportunityScore} />
+    <section className="td-ai-summary">
+      <div className="td-ai-block__heading">
         <div>
-          <h2>AI Summary</h2>
-          <p>{source.summary || "AI summary is being generated for this tender."}</p>
-          <strong>{source.recommendation || source.bidRecommendation || "Review scope, eligibility, and deadline before bidding."}</strong>
+          <span className="td-kicker"><BrainCircuit size={14} /> Assessment detail</span>
+          <h3>Analysis summary</h3>
         </div>
       </div>
-
-      <div className="ai-summary-columns">
-        <article>
-          <h3><CheckCircle2 size={16} /> Eligibility extracted</h3>
-          <ul>
-            {(eligibility.length ? eligibility : ["Verify buyer eligibility criteria before bid preparation."]).map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
-        </article>
-        <article>
-          <h3><ShieldAlert size={16} /> Risk analysis</h3>
-          <ul>
-            {(risks.length ? risks : ["No major risks are obvious from the available data."]).map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
-        </article>
-        <article>
-          <h3><FileText size={16} /> Next actions</h3>
-          <ul>
-            {(actions.length ? actions : ["Map every requirement to a supporting document."]).slice(0, 4).map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
-        </article>
-      </div>
+      <p>{analysis.summary}</p>
     </section>
   );
 }

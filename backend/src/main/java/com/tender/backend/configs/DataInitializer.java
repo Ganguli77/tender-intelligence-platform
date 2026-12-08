@@ -1144,6 +1144,106 @@ public class DataInitializer implements CommandLineRunner {
                                 "Commercial bid"
                         ),
                         "Enhance citizen portal workflows, forms, analytics, and service tracking with secure web application development."
+                ),
+                geMTender(
+                        "GEM/2026/B/7826410",
+                        "9651697",
+                        "Emergency Recovery Trolley (V2)",
+                        "All India Institute of Medical Sciences, Jodhpur",
+                        "Healthcare",
+                        "Jodhpur, Rajasthan",
+                        "2026-07-24",
+                        "2026-12-30"
+                ),
+                geMTender(
+                        "GEM/2026/B/7245876",
+                        "8993596",
+                        "High End Multipara Monitor (V3)",
+                        "All India Institute of Medical Sciences, Jodhpur",
+                        "Healthcare",
+                        "Jodhpur, Rajasthan",
+                        "2026-02-25",
+                        "2026-12-30"
+                ),
+                geMTender(
+                        "GEM/2026/B/7245643",
+                        "8993338",
+                        "Multipara Monitor - Low End",
+                        "All India Institute of Medical Sciences, Jodhpur",
+                        "Healthcare",
+                        "Jodhpur, Rajasthan",
+                        "2026-02-25",
+                        "2026-12-30"
+                ),
+                geMTender(
+                        "GEM/2026/B/8066451",
+                        "9927297",
+                        "Sealing Material / Sealing Kit",
+                        "Central Armed Police Forces",
+                        "Security Supplies",
+                        "India — see official bid for delivery location",
+                        "2026-09-22",
+                        "2026-12-10"
+                ),
+                geMTender(
+                        "GEM/2026/B/8048284",
+                        "9906424",
+                        "Hiring of Consultants",
+                        "Science and Technology Department, Gujarat",
+                        "Consulting",
+                        "Gujarat",
+                        "2026-09-17",
+                        "2026-12-15"
+                ),
+                geMTender(
+                        "GEM/2026/B/8052677",
+                        "9911359",
+                        "Monthly Basis Cab and Taxi Hiring",
+                        "Ministry of Road Transport and Highways",
+                        "Transportation",
+                        "India — see official bid for service location",
+                        "2026-09-29",
+                        "2026-12-17"
+                ),
+                geMTender(
+                        "GEM/2026/B/7978192",
+                        "9826101",
+                        "Ultrasound (High End)",
+                        "Department of Atomic Energy",
+                        "Healthcare",
+                        "India — see official bid for delivery location",
+                        "2026-09-01",
+                        "2026-12-14"
+                ),
+                geMTender(
+                        "GEM/2026/B/8027449",
+                        "9882299",
+                        "Porcelain Disc Insulators 11KV",
+                        "Ministry of Coal",
+                        "Electrical Supplies",
+                        "India — see official bid for delivery location",
+                        "2026-09-23",
+                        "2026-12-16"
+                ),
+                geMTender(
+                        "GEM/2026/B/7848413",
+                        "9677138",
+                        "Table Type CNC Deep Hole Drill",
+                        "Ministry of Defence",
+                        "Industrial Equipment",
+                        "India — see official bid for delivery location",
+                        "2026-08-03",
+                        "2026-12-15"
+                ),
+                geMTender(
+                        "GEM/2025/B/6698578",
+                        "8368197",
+                        "Truck Mounted Suction Machine",
+                        "Revenue Department, Andaman and Nicobar Islands",
+                        "Municipal Equipment",
+                        "Andaman and Nicobar Islands",
+                        "2025-09-18",
+                        "2026-12-15"
                 )
         );
 
@@ -1192,6 +1292,9 @@ public class DataInitializer implements CommandLineRunner {
         target.setEligibility(source.getEligibility());
         target.setDocuments(source.getDocuments());
         target.setDescription(source.getDescription());
+        if (source.getOfficialUrl() != null) {
+            target.setOfficialUrl(source.getOfficialUrl());
+        }
     }
 
     private void seedAdminUser() {
@@ -1267,6 +1370,40 @@ public class DataInitializer implements CommandLineRunner {
         tender.setEligibility(eligibility);
         tender.setDocuments(documents);
         tender.setDescription(description);
+        return tender;
+    }
+
+    private Tender geMTender(
+            String referenceNo,
+            String noticeId,
+            String title,
+            String organization,
+            String category,
+            String location,
+            String publishedDate,
+            String deadline
+    ) {
+        Tender tender = tender(
+                referenceNo,
+                title,
+                organization,
+                "Government",
+                category,
+                location,
+                null,
+                "Value undisclosed",
+                "See official bid",
+                "Open",
+                publishedDate,
+                deadline,
+                null,
+                List.of("Refer to the official GeM bid for eligibility requirements."),
+                List.of("Refer to the official GeM bid for documents and specifications."),
+                "The official GeM bid contains the complete specifications, eligibility, and submission details."
+        );
+        tender.setOfficialUrl(
+                "https://bidplus.gem.gov.in/bidding/bid/getBidResultView/" + noticeId
+        );
         return tender;
     }
 }

@@ -58,9 +58,9 @@ public class AITenderService {
         try {
             ProviderAnalysis providerAnalysis = aiService.analyzeTender(tender);
             applyProviderAnalysis(analysis, providerAnalysis);
-            analysis.setProvider(aiService.provider());
+            analysis.setProvider(providerAnalysis.provider());
             analysis.setCacheHit(false);
-            analysis.setFallbackUsed(false);
+            analysis.setFallbackUsed(providerAnalysis.fallbackUsed());
             analysis.setErrorMessage(null);
         } catch (AIProviderException ex) {
             applyDeterministicFallback(analysis, tender, ex.getMessage());
@@ -212,7 +212,7 @@ public class AITenderService {
         analysis.setRiskFactors(summary.riskFactors());
         analysis.setRecommendedActions(summary.recommendedActions());
         analysis.setRawResponse(null);
-        analysis.setProvider(aiService.provider());
+        analysis.setProvider("deterministic");
         analysis.setCacheHit(false);
         analysis.setFallbackUsed(true);
         analysis.setErrorMessage(errorMessage);
@@ -249,19 +249,21 @@ public class AITenderService {
         return deadlines;
     }
 
-    private int winProbability(int opportunityScore, String riskLevel, long daysLeft) {
+    private int winProbability(int opportunityScore, String riskLevel, Long daysLeft) {
         int probability = opportunityScore - 8;
         if ("Low".equalsIgnoreCase(riskLevel)) {
             probability += 8;
         } else if ("High".equalsIgnoreCase(riskLevel)) {
             probability -= 16;
         }
-        if (daysLeft >= 21) {
-            probability += 6;
-        } else if (daysLeft >= 0 && daysLeft <= 7) {
-            probability -= 10;
-        } else if (daysLeft < 0) {
-            probability -= 30;
+        if (daysLeft != null) {
+            if (daysLeft >= 21) {
+                probability += 6;
+            } else if (daysLeft >= 0 && daysLeft <= 7) {
+                probability -= 10;
+            } else if (daysLeft < 0) {
+                probability -= 30;
+            }
         }
         return Math.max(1, Math.min(95, probability));
     }

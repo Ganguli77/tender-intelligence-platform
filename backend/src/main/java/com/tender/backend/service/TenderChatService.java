@@ -9,7 +9,10 @@ import com.tender.backend.repository.AIConversationRepository;
 import com.tender.backend.repository.TenderRepository;
 import com.tender.backend.repository.UserRepository;
 import com.tender.backend.service.AIService.AIProviderException;
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,15 +58,20 @@ public class TenderChatService {
                 .toList();
 
         String answer;
-        boolean fallback = false;
+        String provider;
+        boolean fallback;
         try {
-            answer = aiService.askQuestion(tender, message.trim(), history);
+            AIService.ChatAnswer aiAnswer = aiService.askQuestionWithMetadata(tender, message.trim(), history);
+            answer = aiAnswer.answer();
+            provider = aiAnswer.provider();
+            fallback = aiAnswer.fallbackUsed();
         } catch (AIProviderException ex) {
             fallback = true;
-            answer = fallbackAnswer(tender, message.trim(), ex.getMessage());
+            provider = "deterministic";
+            answer = fallbackAnswer(tender, message.trim());
         }
 
-        AIConversation assistantMessage = saveMessage(tender, user, "assistant", answer, aiService.provider(), fallback);
+        AIConversation assistantMessage = saveMessage(tender, user, "assistant", answer, provider, fallback);
         return ChatResponse.from(assistantMessage);
     }
 
@@ -98,17 +106,43 @@ public class TenderChatService {
     }
 
     private User getUser(Authentication authentication) {
-        if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
+        if (authentication == null) {
             throw new IllegalArgumentException("Authenticated user is required.");
         }
-        return userRepository.findByIdentifier(authentication.getName())
+
+        Long userId = userIdFromAuthenticationDetails(authentication.getDetails());
+        if (userId != null) {
+            Optional<User> userById = userRepository.findById(userId);
+            if (userById.isPresent()) {
+                return userById.get();
+            }
+        }
+
+        String identifier = authentication.getName();
+        if (identifier == null || identifier.isBlank()) {
+            throw new IllegalArgumentException("Authenticated user is required.");
+        }
+        return userRepository.findByIdentifier(identifier)
                 .orElseThrow(() -> new IllegalArgumentException("Authenticated user was not found."));
     }
 
-    private String fallbackAnswer(Tender tender, String message, String errorMessage) {
+    private Long userIdFromAuthenticationDetails(Object details) {
+        if (!(details instanceof Map<?, ?> claims) || !(claims.get("id") instanceof Number idClaim)) {
+            return null;
+        }
+
+        try {
+            long userId = new BigDecimal(idClaim.toString()).longValueExact();
+            return userId > 0 ? userId : null;
+        } catch (NumberFormatException | ArithmeticException ex) {
+            return null;
+        }
+    }
+
+    private String fallbackAnswer(Tender tender, String message) {
         TenderAiSummaryService.AiTenderSummary summary = tenderAiSummaryService.summarize(tender);
         String normalized = message.toLowerCase();
-        String prefix = "The live AI provider is unavailable (" + errorMessage + "), so I used the deterministic tender logic. ";
+        String prefix = "Live AI is currently unavailable. This rules-based response uses the tender information available. ";
 
         if (normalized.contains("document")) {
             return prefix + "Required documents: " + String.join(", ", summary.requiredDocuments()) + ".";

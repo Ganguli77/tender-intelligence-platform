@@ -3,6 +3,17 @@ import { MessageCircle, Send, Trash2 } from "lucide-react";
 import ChatMessage from "./ChatMessage";
 import { clearTenderChatHistory, getTenderChatHistory, sendTenderChatMessage } from "../api/tenders";
 
+const chatErrorMessages = new Map([
+  ["Authenticated user is required.", "Please sign in to use Tender Chat."],
+  ["Authenticated user was not found.", "We couldn't verify your account. Please sign out and sign in again."],
+  ["Tender not found.", "This tender is no longer available."],
+  ["Chat message is required.", "Enter a question before sending."],
+]);
+
+function getChatErrorMessage(error, fallback) {
+  return chatErrorMessages.get(error?.message) || fallback;
+}
+
 export default function TenderChatBot({ tenderId }) {
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState("");
@@ -16,8 +27,8 @@ export default function TenderChatBot({ tenderId }) {
       .then((history) => {
         if (mounted) setMessages(history);
       })
-      .catch(() => {
-        if (mounted) setError("Unable to load chat history.");
+      .catch((requestError) => {
+        if (mounted) setError(getChatErrorMessage(requestError, "Unable to load chat history."));
       });
     return () => {
       mounted = false;
@@ -41,8 +52,8 @@ export default function TenderChatBot({ tenderId }) {
     try {
       const response = await sendTenderChatMessage(tenderId, message);
       setMessages((current) => [...current, response]);
-    } catch {
-      setError("AI chat is temporarily unavailable.");
+    } catch (requestError) {
+      setError(getChatErrorMessage(requestError, "AI chat is temporarily unavailable."));
     } finally {
       setLoading(false);
     }
@@ -53,8 +64,8 @@ export default function TenderChatBot({ tenderId }) {
       await clearTenderChatHistory(tenderId);
       setMessages([]);
       setError("");
-    } catch {
-      setError("Unable to clear chat history.");
+    } catch (requestError) {
+      setError(getChatErrorMessage(requestError, "Unable to clear chat history."));
     }
   };
 

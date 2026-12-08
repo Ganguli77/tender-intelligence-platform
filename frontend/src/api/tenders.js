@@ -56,6 +56,8 @@ export function normalizeTender(tender = {}) {
     eligibility: tender.eligibility || [],
     documents: tender.documents || [],
     description: tender.description || "No description available.",
+    aiScore: tender.aiScore ?? tender.matchScore ?? null,
+    riskLevel: tender.riskLevel ?? tender.risk ?? null,
     submissionMode: tender.submissionMode || (tender.officialUrl ? "EXTERNAL_LINK" : "INFO_ONLY"),
     officialUrl: tender.officialUrl || "",
   };
