@@ -52,7 +52,9 @@ public class TenderRecommendationService {
     }
 
     public List<TenderRecommendation> recommend(List<Long> recentlyViewedIds, String keywords, Integer limit) {
-        List<Tender> tenders = tenderRepository.findAll();
+        List<Tender> tenders = tenderRepository.findAll().stream()
+                .filter(TenderService::isPubliclyPublishable)
+                .toList();
         int resultLimit = limit == null || limit < 1 ? DEFAULT_LIMIT : Math.min(limit, MAX_LIMIT);
         Set<Long> viewedSet = new LinkedHashSet<>(recentlyViewedIds == null ? List.of() : recentlyViewedIds);
         List<Tender> viewedTenders = tenders.stream()

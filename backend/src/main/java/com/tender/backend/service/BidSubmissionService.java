@@ -34,6 +34,11 @@ public class BidSubmissionService {
 
     @Transactional
     public BidSubmission submit(Tender tender, String supplierEmail, BidSubmissionRequest request, List<MultipartFile> files) {
+        String status = tender.getStatus() == null ? "" : tender.getStatus().trim();
+        if ("DRAFT".equalsIgnoreCase(status) || "CLOSED".equalsIgnoreCase(status)
+                || tender.getDeadline() != null && tender.getDeadline().isBefore(LocalDate.now())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This tender is closed");
+        }
         if (!"PLATFORM".equalsIgnoreCase(tender.getSubmissionMode())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This tender accepts bids through its official external portal");
         }

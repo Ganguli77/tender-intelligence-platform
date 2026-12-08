@@ -103,7 +103,10 @@ public class AITenderService {
 
     @Transactional
     public DashboardInsights getDashboardInsights() {
-        List<Tender> tenders = tenderRepository.findAll();
+        List<Tender> tenders = tenderRepository.findAll().stream()
+                .filter(tender -> !"DRAFT".equalsIgnoreCase(
+                        tender.getStatus() == null ? "" : tender.getStatus().trim()))
+                .toList();
         List<AIAnalysis> analyses = tenders.stream()
                 .map(tender -> aiAnalysisRepository.findByTenderId(tender.getId())
                         .orElseGet(() -> buildTransientAnalysis(tender)))

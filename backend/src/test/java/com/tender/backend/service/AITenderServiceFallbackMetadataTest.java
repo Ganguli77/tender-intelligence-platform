@@ -1,6 +1,7 @@
 package com.tender.backend.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -16,6 +17,44 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 class AITenderServiceFallbackMetadataTest {
+
+    @Test
+    void dashboardInsightsExcludeDraftTenderAnalyses() {
+        TenderRepository tenderRepository = mock(TenderRepository.class);
+        AIAnalysisRepository analysisRepository = mock(AIAnalysisRepository.class);
+        Tender draft = new Tender();
+        draft.setId(1L);
+        draft.setStatus(" DRAFT ");
+        draft.setCategory("Private category");
+        Tender published = new Tender();
+        published.setId(2L);
+        published.setStatus("PUBLISHED");
+        published.setCategory("Public category");
+        AIAnalysis draftAnalysis = new AIAnalysis();
+        draftAnalysis.setTender(draft);
+        draftAnalysis.setOpportunityScore(99);
+        AIAnalysis publishedAnalysis = new AIAnalysis();
+        publishedAnalysis.setTender(published);
+        publishedAnalysis.setOpportunityScore(70);
+
+        when(tenderRepository.findAll()).thenReturn(List.of(draft, published));
+        when(analysisRepository.findByTenderId(1L)).thenReturn(Optional.of(draftAnalysis));
+        when(analysisRepository.findByTenderId(2L)).thenReturn(Optional.of(publishedAnalysis));
+
+        AITenderService service = new AITenderService(
+                tenderRepository,
+                analysisRepository,
+                mock(TenderAiSummaryService.class),
+                mock(AIService.class)
+        );
+
+        AITenderService.DashboardInsights insights = service.getDashboardInsights();
+
+        assertEquals(1, insights.totalAnalyzed());
+        assertEquals(1, insights.topRecommendations().size());
+        assertEquals(published, insights.topRecommendations().get(0).getTender());
+        assertFalse(insights.categoryCounts().containsKey("Private category"));
+    }
 
     @Test
     void reportsDeterministicSourceWhenProviderAnalysisFallsBackToTenderRules() {

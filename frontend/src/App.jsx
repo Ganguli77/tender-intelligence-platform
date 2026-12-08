@@ -48,6 +48,7 @@ export default function App() {
                   <Route path="/saved-tenders" element={<SavedTenders />} />
                   <Route path="/my-tenders" element={<MyTenders />} />
                   <Route path="/tenders/add" element={<AddTenderPage />} />
+                  <Route path="/tenders/:id/edit" element={<AddTenderPage />} />
                   <Route path="/alerts" element={<Alerts />} />
                   <Route path="/insights" element={<AIInsights />} />
                   <Route path="/notifications" element={<Notifications />} />

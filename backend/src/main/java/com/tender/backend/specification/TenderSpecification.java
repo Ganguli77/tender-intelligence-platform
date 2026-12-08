@@ -52,6 +52,25 @@ public final class TenderSpecification {
         };
     }
 
+    public static Specification<Tender> publiclyVisible() {
+        java.time.LocalDate today = java.time.LocalDate.now();
+        return (root, query, criteriaBuilder) -> {
+            Expression<String> status = criteriaBuilder.lower(criteriaBuilder.coalesce(root.get("status"), ""));
+            Predicate publishableStatus = criteriaBuilder.or(
+                    criteriaBuilder.isNull(root.get("status")),
+                    criteriaBuilder.equal(status, ""),
+                    criteriaBuilder.equal(status, "open"),
+                    criteriaBuilder.equal(status, "active"),
+                    criteriaBuilder.equal(status, "published")
+            );
+            Predicate notClosed = criteriaBuilder.or(
+                    criteriaBuilder.isNull(root.get("deadline")),
+                    criteriaBuilder.greaterThanOrEqualTo(root.get("deadline"), today)
+            );
+            return criteriaBuilder.and(publishableStatus, notClosed);
+        };
+    }
+
     private static void addContainsPredicate(
             List<Predicate> predicates,
             jakarta.persistence.criteria.CriteriaBuilder criteriaBuilder,

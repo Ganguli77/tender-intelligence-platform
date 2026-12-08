@@ -2,6 +2,7 @@ import { AlertTriangle, CalendarClock, FileClock, Plus, RefreshCw, ShieldCheck, 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api, { getApiErrorMessage } from "../services/api";
+import { closeTenderById, publishTenderById } from "../api/tenders";
 import "./AdminDashboard.css";
 
 const emptyDashboard = {
@@ -16,6 +17,14 @@ const emptyDashboard = {
 function formatDate(value) {
   if (!value) return "Not set";
   return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }).format(new Date(value));
+}
+
+function isPastDeadline(value) {
+  if (!value) return false;
+  const deadline = new Date(`${value}T00:00:00`);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return !Number.isNaN(deadline.getTime()) && deadline < today;
 }
 
 export default function AdminDashboard() {
@@ -106,8 +115,28 @@ export default function AdminDashboard() {
   }
 
   async function deleteTender(id) {
+    if (!window.confirm("Delete this tender?")) return;
     await api.delete(`/admin/tenders/${id}`);
     await loadDashboard({ background: true });
+  }
+
+  async function publishTender(id) {
+    try {
+      await publishTenderById(id);
+      await loadDashboard({ background: true });
+    } catch (actionError) {
+      setError(getApiErrorMessage(actionError, "Unable to publish tender."));
+    }
+  }
+
+  async function closeTender(id) {
+    if (!window.confirm("Close this tender? It will no longer accept bids.")) return;
+    try {
+      await closeTenderById(id);
+      await loadDashboard({ background: true });
+    } catch (actionError) {
+      setError(getApiErrorMessage(actionError, "Unable to close tender."));
+    }
   }
 
   const stats = useMemo(
@@ -228,6 +257,13 @@ export default function AdminDashboard() {
                       <td><span className="admin-role">{tender.status || "Open"}</span></td>
                       <td>
                         <span>{formatDate(tender.deadline)}</span>
+                        <button className="admin-mini-button" type="button" onClick={() => navigate(`/tenders/${tender.id}/edit`)}>Edit</button>
+                        {String(tender.status || "").trim().toUpperCase() === "DRAFT" && !isPastDeadline(tender.deadline) && (
+                          <button className="admin-mini-button" type="button" onClick={() => publishTender(tender.id)}>Publish</button>
+                        )}
+                        {["PUBLISHED", "OPEN", "ACTIVE"].includes(String(tender.status || "OPEN").trim().toUpperCase()) && (
+                          <button className="admin-mini-button" type="button" onClick={() => closeTender(tender.id)}>Close</button>
+                        )}
                         <button className="admin-icon-danger" type="button" onClick={() => deleteTender(tender.id)} title="Delete tender">
                           <Trash2 size={15} />
                         </button>

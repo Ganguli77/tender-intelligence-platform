@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface AIAnalysisRepository extends JpaRepository<AIAnalysis, Long> {
     Optional<AIAnalysis> findByTenderId(Long tenderId);
+    void deleteByTenderId(Long tenderId);
 
     long countByRiskLevelIgnoreCase(String riskLevel);
 

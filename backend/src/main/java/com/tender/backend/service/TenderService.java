@@ -82,7 +82,7 @@ public class TenderService {
                 closingTo
         );
 
-        return tenderRepository.findAll(specification, pageable);
+        return tenderRepository.findAll(specification.and(TenderSpecification.publiclyVisible()), pageable);
     }
 
     public Page<Tender> searchTenders(
@@ -105,11 +105,13 @@ public class TenderService {
                 maxAmount
         );
 
-        return tenderRepository.findAll(specification, pageable);
+        return tenderRepository.findAll(specification.and(TenderSpecification.publiclyVisible()), pageable);
     }
 
     public List<Tender> findAll() {
-        return tenderRepository.findAll();
+        return tenderRepository.findAll().stream()
+                .filter(TenderService::isPubliclyPublishable)
+                .toList();
     }
 
     public Page<Tender> findAll(Pageable pageable) {
@@ -132,6 +134,7 @@ public class TenderService {
         Specification<Tender> specification = (root, criteriaQuery, criteriaBuilder) -> criteriaBuilder.conjunction();
         return specification
                 .and(matchesQuery(query))
+                .and(matchesPublicVisibility())
                 .and(matchesState(state))
                 .and(matchesContains("organization", organization))
                 .and(matchesContains("category", category))
@@ -139,6 +142,33 @@ public class TenderService {
                 .and(matchesAmountRange(minValue, maxValue))
                 .and(matchesDateRange("publishedDate", publishedFrom, publishedTo))
                 .and(matchesDateRange("deadline", closingFrom, closingTo));
+    }
+
+    private Specification<Tender> matchesPublicVisibility() {
+        LocalDate today = LocalDate.now();
+        return (root, criteriaQuery, criteriaBuilder) -> {
+            Expression<String> status = criteriaBuilder.lower(criteriaBuilder.coalesce(root.get("status"), ""));
+            Predicate publishableStatus = criteriaBuilder.or(
+                    criteriaBuilder.isNull(root.get("status")),
+                    criteriaBuilder.equal(status, ""),
+                    criteriaBuilder.equal(status, "open"),
+                    criteriaBuilder.equal(status, "active"),
+                    criteriaBuilder.equal(status, "published")
+            );
+            Predicate notClosed = criteriaBuilder.or(
+                    criteriaBuilder.isNull(root.get("deadline")),
+                    criteriaBuilder.greaterThanOrEqualTo(root.get("deadline"), today)
+            );
+            return criteriaBuilder.and(publishableStatus, notClosed);
+        };
+    }
+
+    public static boolean isPubliclyPublishable(Tender tender) {
+        if (tender == null || tender.getDeadline() != null && tender.getDeadline().isBefore(LocalDate.now())) {
+            return false;
+        }
+        String status = tender.getStatus() == null ? "" : tender.getStatus().trim().toLowerCase();
+        return status.isBlank() || "open".equals(status) || "active".equals(status) || "published".equals(status);
     }
 
     private Specification<Tender> matchesQuery(String query) {

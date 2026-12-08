@@ -57,7 +57,7 @@ export default function MyTenders() {
         <span>ORGANIZER WORKSPACE</span>
         <h1>My tenders</h1>
         <p>Manage the opportunities you publish and review supplier responses.</p>
-        {location.state?.notice ? <p className="workspace-notice" role="status">{location.state.notice}</p> : null}
+        {location.state?.notice ? <p className={location.state.noticeType === "error" ? "publishing-error" : "workspace-notice"} role={location.state.noticeType === "error" ? "alert" : "status"}>{location.state.notice}</p> : null}
       </header>
 
       <div className="workspace-toolbar"><span><BriefcaseBusiness size={17} /> {tenders.length} published {tenders.length === 1 ? "tender" : "tenders"}</span><Link to="/tenders/add"><FilePlus2 size={17} /> Publish tender</Link></div>

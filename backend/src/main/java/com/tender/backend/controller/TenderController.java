@@ -4,9 +4,11 @@ import com.tender.backend.dto.TenderRequest;
 import com.tender.backend.dto.TenderResponse;
 import com.tender.backend.dto.BidSubmissionRequest;
 import com.tender.backend.dto.BidSubmissionResponse;
+import com.tender.backend.dto.TenderDocumentResponse;
 import com.tender.backend.model.BidDocument;
 import com.tender.backend.model.BidSubmission;
 import com.tender.backend.model.Tender;
+import com.tender.backend.model.TenderDocument;
 import com.tender.backend.repository.TenderRepository;
 import com.tender.backend.service.BidSubmissionService;
 import com.tender.backend.service.TenderAiInsightsService;
@@ -16,6 +18,7 @@ import com.tender.backend.service.TenderAiSummaryService.AiTenderSummary;
 import com.tender.backend.service.TenderRecommendationService;
 import com.tender.backend.service.TenderRecommendationService.TenderRecommendation;
 import com.tender.backend.service.TenderService;
+import com.tender.backend.service.TenderDocumentService;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.time.LocalDate;
@@ -62,6 +65,7 @@ public class TenderController {
     private final TenderAiInsightsService tenderAiInsightsService;
     private final TenderRecommendationService tenderRecommendationService;
     private final BidSubmissionService bidSubmissionService;
+    private final TenderDocumentService tenderDocumentService;
 
     public TenderController(
             TenderRepository tenderRepository,
@@ -69,7 +73,8 @@ public class TenderController {
             TenderAiSummaryService tenderAiSummaryService,
             TenderAiInsightsService tenderAiInsightsService,
             TenderRecommendationService tenderRecommendationService,
-            BidSubmissionService bidSubmissionService
+            BidSubmissionService bidSubmissionService,
+            TenderDocumentService tenderDocumentService
     ) {
         this.tenderRepository = tenderRepository;
         this.tenderService = tenderService;
@@ -77,6 +82,7 @@ public class TenderController {
         this.tenderAiInsightsService = tenderAiInsightsService;
         this.tenderRecommendationService = tenderRecommendationService;
         this.bidSubmissionService = bidSubmissionService;
+        this.tenderDocumentService = tenderDocumentService;
     }
 
     @GetMapping("/mine")
@@ -241,8 +247,9 @@ public class TenderController {
 
     @GetMapping("/{id:\\d+}")
     @Transactional(readOnly = true)
-    public ResponseEntity<TenderResponse> getTenderById(@PathVariable Long id) {
+    public ResponseEntity<TenderResponse> getTenderById(@PathVariable Long id, Authentication authentication) {
         return tenderRepository.findById(id)
+                .filter(tender -> isTenderVisible(tender, authentication))
                 .map(this::initializeTenderCollections)
                 .map(TenderResponse::from)
                 .map(ResponseEntity::ok)
@@ -290,8 +297,12 @@ public class TenderController {
 
     @GetMapping("/{id:\\d+}/ai-summary")
     @Transactional(readOnly = true)
-    public ResponseEntity<AiTenderSummary> getTenderAiSummary(@PathVariable Long id) {
+    public ResponseEntity<AiTenderSummary> getTenderAiSummary(
+            @PathVariable Long id,
+            Authentication authentication
+    ) {
         return tenderRepository.findById(id)
+                .filter(tender -> isTenderVisible(tender, authentication))
                 .map(tenderAiSummaryService::summarize)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
@@ -299,9 +310,17 @@ public class TenderController {
 
     @PostMapping
     public TenderResponse createTender(@Valid @RequestBody TenderRequest request, Authentication authentication) {
+        if (request.status() != null && "CLOSED".equalsIgnoreCase(request.status().trim())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Use the close operation to close a tender");
+        }
         Tender tender = toTender(request);
         tender.setOwnerEmail(authentication.getName());
         applyDefaults(tender);
+        if ("PUBLISHED".equals(tender.getStatus())
+                && tender.getDeadline() != null
+                && tender.getDeadline().isBefore(LocalDate.now())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Expired tenders cannot be published");
+        }
         return TenderResponse.from(initializeTenderCollections(tenderRepository.save(tender)));
     }
 
@@ -314,6 +333,13 @@ public class TenderController {
         return tenderRepository.findById(id)
                 .map(tender -> {
                 requireTenderManager(tender, authentication);
+                    if (request.status() != null
+                            && !normalizeTenderStatus(request.status()).equals(normalizeTenderStatus(tender.getStatus()))) {
+                        throw new ResponseStatusException(
+                                HttpStatus.CONFLICT,
+                                "Use the publish or close operation to change tender status"
+                        );
+                    }
                     copyTenderFields(request, tender);
                     applyDefaults(tender);
                     return ResponseEntity.ok(TenderResponse.from(initializeTenderCollections(tenderRepository.save(tender))));
@@ -327,6 +353,125 @@ public class TenderController {
         if (tender == null) return ResponseEntity.notFound().build();
         requireTenderManager(tender, authentication);
         tenderRepository.delete(tender);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{id}/publish")
+    public ResponseEntity<TenderResponse> publishTender(@PathVariable Long id, Authentication authentication) {
+        Tender tender = tenderRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Tender not found"));
+        requireTenderManager(tender, authentication);
+        if (tender.getDeadline() != null && tender.getDeadline().isBefore(LocalDate.now())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Expired tenders cannot be published");
+        }
+        String currentStatus = normalizeTenderStatus(tender.getStatus());
+        if ("CLOSED".equals(currentStatus)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A closed tender cannot be published again");
+        }
+        if (!"DRAFT".equals(currentStatus)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only draft tenders can be published");
+        }
+        tender.setStatus("PUBLISHED");
+        if (tender.getPublishedDate() == null) {
+            tender.setPublishedDate(LocalDate.now());
+        }
+        return ResponseEntity.ok(TenderResponse.from(initializeTenderCollections(tenderRepository.save(tender))));
+    }
+
+    @PostMapping("/{id}/close")
+    public ResponseEntity<TenderResponse> closeTender(@PathVariable Long id, Authentication authentication) {
+        Tender tender = tenderRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Tender not found"));
+        requireTenderManager(tender, authentication);
+        String currentStatus = normalizeTenderStatus(tender.getStatus());
+        if ("DRAFT".equals(currentStatus)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A draft tender must be published before it can be closed");
+        }
+        if ("CLOSED".equals(currentStatus)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Tender is already closed");
+        }
+        if (!"PUBLISHED".equals(currentStatus)
+                && !"Open".equals(currentStatus)
+                && !"ACTIVE".equals(currentStatus)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This tender status cannot be closed");
+        }
+        tender.setStatus("CLOSED");
+        return ResponseEntity.ok(TenderResponse.from(initializeTenderCollections(tenderRepository.save(tender))));
+    }
+
+    @PostMapping(value = "/{id}/documents", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<TenderDocumentResponse> uploadTenderDocument(
+            @PathVariable Long id,
+            @RequestPart("file") MultipartFile file,
+            Authentication authentication
+    ) {
+        Tender tender = tenderRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Tender not found"));
+        requireTenderManager(tender, authentication);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(TenderDocumentResponse.from(tenderDocumentService.upload(tender, file)));
+    }
+
+    @GetMapping("/{id}/documents")
+    @Transactional(readOnly = true)
+    public ResponseEntity<List<TenderDocumentResponse>> getTenderDocuments(
+            @PathVariable Long id,
+            Authentication authentication
+    ) {
+        Tender tender = tenderRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Tender not found"));
+        requireTenderDocumentVisibility(tender, authentication);
+        return ResponseEntity.ok(tenderDocumentService.list(id).stream()
+                .map(TenderDocumentResponse::from)
+                .toList());
+    }
+
+    @GetMapping("/{id}/documents/{documentId}/download")
+    @Transactional(readOnly = true)
+    public ResponseEntity<byte[]> downloadTenderDocument(
+            @PathVariable Long id,
+            @PathVariable Long documentId,
+            Authentication authentication
+    ) {
+        Tender tender = tenderRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Tender not found"));
+        requireTenderDocumentVisibility(tender, authentication);
+        TenderDocument document = tenderDocumentService.get(id, documentId);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_PDF);
+        headers.setContentDisposition(ContentDisposition.attachment().filename(document.getFileName()).build());
+        headers.set("X-Content-Type-Options", "nosniff");
+        return new ResponseEntity<>(document.getContent(), headers, HttpStatus.OK);
+    }
+
+    @GetMapping("/{id}/documents/{documentId}/preview")
+    @Transactional(readOnly = true)
+    public ResponseEntity<byte[]> previewTenderDocument(
+            @PathVariable Long id,
+            @PathVariable Long documentId,
+            Authentication authentication
+    ) {
+        Tender tender = tenderRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Tender not found"));
+        requireTenderDocumentVisibility(tender, authentication);
+        TenderDocument document = tenderDocumentService.get(id, documentId);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_PDF);
+        headers.setContentDisposition(ContentDisposition.inline().filename(document.getFileName()).build());
+        headers.set("X-Content-Type-Options", "nosniff");
+        return new ResponseEntity<>(document.getContent(), headers, HttpStatus.OK);
+    }
+
+    @DeleteMapping("/{id}/documents/{documentId}")
+    public ResponseEntity<Void> deleteTenderDocument(
+            @PathVariable Long id,
+            @PathVariable Long documentId,
+            Authentication authentication
+    ) {
+        Tender tender = tenderRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Tender not found"));
+        requireTenderManager(tender, authentication);
+        tenderDocumentService.delete(id, documentId);
         return ResponseEntity.noContent().build();
     }
 
@@ -348,6 +493,7 @@ public class TenderController {
     private Tender toTender(TenderRequest source) {
         Tender tender = new Tender();
         copyTenderFields(source, tender);
+        tender.setStatus(source.status());
         return tender;
     }
 
@@ -361,7 +507,6 @@ public class TenderController {
         target.setAmountValue(source.amountValue());
         target.setAmount(source.amount());
         target.setBidSecurity(source.bidSecurity());
-        target.setStatus(source.status());
         target.setPublishedDate(source.publishedDate());
         target.setDeadline(source.deadline());
         target.setContact(source.contact());
@@ -375,6 +520,16 @@ public class TenderController {
     private void applyDefaults(Tender tender) {
         if (tender.getStatus() == null || tender.getStatus().isBlank()) {
             tender.setStatus("Open");
+        } else {
+            String normalized = normalizeTenderStatus(tender.getStatus());
+            if (!"DRAFT".equals(normalized)
+                    && !"PUBLISHED".equals(normalized)
+                    && !"Open".equals(normalized)
+                    && !"ACTIVE".equals(normalized)
+                    && !"CLOSED".equals(normalized)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a valid tender status");
+            }
+            tender.setStatus(normalized);
         }
         if (tender.getBuyerType() == null || tender.getBuyerType().isBlank()) {
             tender.setBuyerType("Government");
@@ -419,6 +574,49 @@ public class TenderController {
         if (!isPlatformAdmin && (tender.getOwnerEmail() == null || !tender.getOwnerEmail().equalsIgnoreCase(authentication.getName()))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the tender owner can manage this tender");
         }
+    }
+
+    private boolean isTenderVisible(Tender tender, Authentication authentication) {
+        if (!"DRAFT".equalsIgnoreCase(normalizeTenderStatus(tender.getStatus()))) {
+            return true;
+        }
+        if (authentication == null) {
+            return false;
+        }
+        return canManageTender(tender, authentication);
+    }
+
+    private void requireTenderDocumentVisibility(Tender tender, Authentication authentication) {
+        if ("DRAFT".equalsIgnoreCase(normalizeTenderStatus(tender.getStatus()))) {
+            if (authentication == null) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication is required");
+            }
+            if (!canManageTender(tender, authentication)) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot access this tender document");
+            }
+        }
+    }
+
+    private boolean canManageTender(Tender tender, Authentication authentication) {
+        if (authentication == null) {
+            return false;
+        }
+        boolean isPlatformAdmin = authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
+        return isPlatformAdmin
+                || tender.getOwnerEmail() != null
+                && tender.getOwnerEmail().equalsIgnoreCase(authentication.getName());
+    }
+
+    private String normalizeTenderStatus(String status) {
+        if (status == null || status.isBlank()) {
+            return "Open";
+        }
+        String normalized = status.trim().toUpperCase();
+        return switch (normalized) {
+            case "ACTIVE", "OPEN" -> "Open";
+            default -> normalized;
+        };
     }
 
     private String valueOrDefault(String value, String fallback) {

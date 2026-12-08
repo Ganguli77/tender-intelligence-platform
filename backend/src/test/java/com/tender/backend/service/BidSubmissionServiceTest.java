@@ -66,6 +66,58 @@ class BidSubmissionServiceTest {
         verify(notifications, never()).save(any(UserNotification.class));
     }
 
+    @Test
+    void rejectsSubmissionForDraftTender() {
+        Tender tender = tender("PLATFORM");
+        tender.setStatus("DRAFT");
+        BidSubmissionRequest request = new BidSubmissionRequest(
+                "Supplier Ltd", "Sam Supplier", "sam@example.com", null, "Proposal"
+        );
+
+        ResponseStatusException error = assertThrows(
+                ResponseStatusException.class,
+                () -> service.submit(tender, "supplier@example.com", request, List.of())
+        );
+
+        assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
+        assertEquals("This tender is closed", error.getReason());
+    }
+
+    @Test
+    void rejectsSubmissionForClosedTender() {
+        Tender tender = tender("PLATFORM");
+        tender.setStatus("CLOSED");
+        BidSubmissionRequest request = new BidSubmissionRequest(
+                "Supplier Ltd", "Sam Supplier", "sam@example.com", null, "Proposal"
+        );
+
+        ResponseStatusException error = assertThrows(
+                ResponseStatusException.class,
+                () -> service.submit(tender, "supplier@example.com", request, List.of())
+        );
+
+        assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
+        assertEquals("This tender is closed", error.getReason());
+    }
+
+    @Test
+    void rejectsSubmissionForExpiredTender() {
+        Tender tender = tender("PLATFORM");
+        tender.setDeadline(LocalDate.now().minusDays(1));
+        BidSubmissionRequest request = new BidSubmissionRequest(
+                "Supplier Ltd", "Sam Supplier", "sam@example.com", null, "Proposal"
+        );
+
+        ResponseStatusException error = assertThrows(
+                ResponseStatusException.class,
+                () -> service.submit(tender, "supplier@example.com", request, List.of())
+        );
+
+        assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
+        assertEquals("This tender is closed", error.getReason());
+        verify(submissions, never()).save(any(BidSubmission.class));
+    }
+
     private Tender tender(String mode) {
         Tender tender = new Tender();
         tender.setId(12L);

@@ -378,6 +378,70 @@ export async function deleteTenderById(id) {
   }
 }
 
+export async function getTenderDocuments(tenderId) {
+  const response = await fetch(`${TENDERS_URL}/${tenderId}/documents`, {
+    headers: getAuthHeaders(),
+  });
+  const data = await parseResponse(response);
+  return Array.isArray(data) ? data : [];
+}
+
+export async function uploadTenderDocument(tenderId, file) {
+  const formData = new FormData();
+  formData.append("file", file);
+  const response = await fetch(`${TENDERS_URL}/${tenderId}/documents`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: formData,
+  });
+  return parseResponse(response);
+}
+
+export async function deleteTenderDocument(tenderId, documentId) {
+  const response = await fetch(`${TENDERS_URL}/${tenderId}/documents/${documentId}`, {
+    method: "DELETE",
+    headers: getAuthHeaders(),
+  });
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`API Error ${response.status}: ${text || response.statusText}`);
+  }
+}
+
+export async function downloadTenderDocument(tenderId, documentId, fileName, preview = false) {
+  const action = preview ? "preview" : "download";
+  const response = await fetch(`${TENDERS_URL}/${tenderId}/documents/${documentId}/${action}`, {
+    headers: getAuthHeaders(),
+  });
+  if (!response.ok) throw new Error(`Unable to open ${fileName}.`);
+  const url = URL.createObjectURL(await response.blob());
+  if (preview) {
+    window.open(url, "_blank", "noopener,noreferrer");
+  } else {
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = fileName;
+    anchor.click();
+  }
+  window.setTimeout(() => URL.revokeObjectURL(url), preview ? 60_000 : 1000);
+}
+
+export async function publishTenderById(id) {
+  const response = await fetch(`${TENDERS_URL}/${id}/publish`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+  });
+  return parseResponse(response);
+}
+
+export async function closeTenderById(id) {
+  const response = await fetch(`${TENDERS_URL}/${id}/close`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+  });
+  return parseResponse(response);
+}
+
 export async function getSavedTenders(options = {}) {
   const { page = 0, size = 50 } = options;
   const response = await fetch(buildUrl(SAVED_TENDERS_URL, { page, size }), {

@@ -5,11 +5,14 @@ import com.tender.backend.config.AIConfig;
 import com.tender.backend.model.AIAnalysis;
 import com.tender.backend.service.AITenderService;
 import com.tender.backend.service.AITenderService.DashboardInsights;
+import com.tender.backend.model.Tender;
+import com.tender.backend.repository.TenderRepository;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -23,10 +26,12 @@ public class AIController {
 
     private final AITenderService aiTenderService;
     private final AIConfig aiConfig;
+    private final TenderRepository tenderRepository;
 
-    public AIController(AITenderService aiTenderService, AIConfig aiConfig) {
+    public AIController(AITenderService aiTenderService, AIConfig aiConfig, TenderRepository tenderRepository) {
         this.aiTenderService = aiTenderService;
         this.aiConfig = aiConfig;
+        this.tenderRepository = tenderRepository;
     }
 
     @GetMapping("/dashboard")
@@ -48,7 +53,8 @@ public class AIController {
     }
 
     @GetMapping("/{tenderId}")
-    public ResponseEntity<AIAnalysisResponse> getTenderAnalysis(@PathVariable Long tenderId) {
+    public ResponseEntity<AIAnalysisResponse> getTenderAnalysis(@PathVariable Long tenderId, Authentication authentication) {
+        requireTenderVisibleToAI(tenderId, authentication);
         AIAnalysis analysis = aiTenderService.getAnalysis(tenderId);
         if (analysis == null || Boolean.TRUE.equals(analysis.getFallbackUsed())) {
             analysis = aiTenderService.analyzeTender(tenderId);
@@ -57,18 +63,19 @@ public class AIController {
     }
 
     @PostMapping("/analyze/{tenderId}")
-    public ResponseEntity<AIAnalysisResponse> analyzeTender(@PathVariable Long tenderId) {
+    public ResponseEntity<AIAnalysisResponse> analyzeTender(@PathVariable Long tenderId, Authentication authentication) {
+        requireTenderVisibleToAI(tenderId, authentication);
         return ResponseEntity.ok(AIAnalysisResponse.from(aiTenderService.analyzeTender(tenderId)));
     }
 
     @GetMapping("/tenders/{tenderId}")
-    public ResponseEntity<AIAnalysisResponse> getTenderAnalysisLegacy(@PathVariable Long tenderId) {
-        return getTenderAnalysis(tenderId);
+    public ResponseEntity<AIAnalysisResponse> getTenderAnalysisLegacy(@PathVariable Long tenderId, Authentication authentication) {
+        return getTenderAnalysis(tenderId, authentication);
     }
 
     @PostMapping("/tenders/{tenderId}/analyze")
-    public ResponseEntity<AIAnalysisResponse> analyzeTenderLegacy(@PathVariable Long tenderId) {
-        return analyzeTender(tenderId);
+    public ResponseEntity<AIAnalysisResponse> analyzeTenderLegacy(@PathVariable Long tenderId, Authentication authentication) {
+        return analyzeTender(tenderId, authentication);
     }
 
     @GetMapping("/analyses")
@@ -77,6 +84,22 @@ public class AIController {
         return aiTenderService.getAllAnalyses().stream()
                 .map(AIAnalysisResponse::from)
                 .toList();
+    }
+
+    private void requireTenderVisibleToAI(Long tenderId, Authentication authentication) {
+        Tender tender = tenderRepository.findById(tenderId)
+                .orElseThrow(() -> new IllegalArgumentException("Tender not found."));
+        if (!"DRAFT".equalsIgnoreCase(tender.getStatus() == null ? "" : tender.getStatus())) {
+            return;
+        }
+        boolean isAdmin = authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
+        boolean isOwner = authentication != null
+                && tender.getOwnerEmail() != null
+                && tender.getOwnerEmail().equalsIgnoreCase(authentication.getName());
+        if (!isAdmin && !isOwner) {
+            throw new IllegalArgumentException("You cannot access this tender draft.");
+        }
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

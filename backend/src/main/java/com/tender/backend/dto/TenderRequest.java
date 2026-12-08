@@ -1,6 +1,5 @@
 package com.tender.backend.dto;
 
-import jakarta.validation.constraints.FutureOrPresent;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -33,7 +32,6 @@ public record TenderRequest(
         String status,
         LocalDate publishedDate,
 
-        @FutureOrPresent(message = "Deadline cannot be in the past")
         LocalDate deadline,
 
         String contact,

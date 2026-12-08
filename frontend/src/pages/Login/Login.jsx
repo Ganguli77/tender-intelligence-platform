@@ -62,7 +62,7 @@ function GoogleLoginButton({ disabled, onComplete, onError }) {
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { isAuthenticated, login } = useAuth();
+  const { isAuthenticated, isAdmin, login } = useAuth();
   const [form, setForm] = useState(initialForm);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -77,7 +77,8 @@ export default function Login() {
   const recaptchaVerifierRef = useRef(null);
   const firebaseAuthRef = useRef(null);
 
-  const redirectTo = location.state?.from?.pathname || "/dashboard";
+  const protectedRedirect = location.state?.from?.pathname;
+  const redirectTo = protectedRedirect || (isAdmin ? "/admin" : "/dashboard");
   const isSubmitDisabled = useMemo(
     () => loading || !form.identifier.trim() || !form.password,
     [form.identifier, form.password, loading],
@@ -87,7 +88,7 @@ export default function Login() {
     if (isAuthenticated) {
       navigate(redirectTo, { replace: true });
     }
-  }, [isAuthenticated, navigate, redirectTo]);
+  }, [isAuthenticated, isAdmin, navigate, redirectTo]);
 
   useEffect(() => () => {
     recaptchaVerifierRef.current?.clear();
@@ -107,7 +108,6 @@ export default function Login() {
         role: data.role || "USER",
       },
     });
-    navigate(redirectTo, { replace: true });
   };
 
   const handleChange = (event) => {

@@ -32,6 +32,17 @@
 .publishing-field--wide { grid-column: 1 / -1; }
 .publishing-field input, .publishing-field textarea, .bid-submit-form input, .bid-submit-form textarea { width: 100%; box-sizing: border-box; border: 1px solid #cbd6ce; border-radius: 4px; padding: 11px 12px; background: #fff; color: #17241e; font: inherit; font-weight: 400; }
 .publishing-field input:focus, .publishing-field textarea:focus, .bid-submit-form input:focus, .bid-submit-form textarea:focus { outline: 2px solid #2e9477; outline-offset: 1px; }
+.publishing-document { display: grid; justify-items: start; gap: 10px; }
+.publishing-document-picker { display: inline-flex; align-items: center; gap: 8px; border: 1px solid #147d64; border-radius: 4px; padding: 10px 13px; color: #126f59; cursor: pointer; font-size: 13px; font-weight: 700; }
+.publishing-document-picker input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
+.publishing-document-picker:focus-within { outline: 2px solid #2e9477; outline-offset: 2px; }
+.publishing-document-hint, .publishing-document-selected span { color: #65736b; font-size: 12px; }
+.publishing-document-selected { display: flex; align-items: center; gap: 11px; width: min(100%, 520px); box-sizing: border-box; border: 1px solid #dce4de; border-radius: 4px; padding: 12px; color: #147d64; }
+.publishing-document-selected > div { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.publishing-document-selected strong { overflow-wrap: anywhere; color: #25352c; font-size: 13px; }
+.publishing-document-selected button { display: grid; place-items: center; border: 0; background: transparent; color: #52625a; cursor: pointer; }
+.publishing-document-selected button:disabled { cursor: wait; opacity: .6; }
+.publishing-document-status { margin: 0; color: #147d64; font-size: 13px; font-weight: 700; }
 .submission-choice-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .submission-choice { position: relative; display: grid; grid-template-columns: 22px 1fr; gap: 5px 10px; padding: 16px; border: 1px solid #cbd6ce; border-radius: 5px; cursor: pointer; }
 .submission-choice.is-selected { border-color: #168267; background: #f0f8f4; box-shadow: inset 0 0 0 1px #168267; }

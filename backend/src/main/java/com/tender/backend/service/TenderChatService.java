@@ -48,6 +48,7 @@ public class TenderChatService {
         }
 
         Tender tender = getTender(tenderId);
+        requireTenderChatAccess(tender, authentication);
         User user = getUser(authentication);
         saveMessage(tender, user, "user", message.trim(), null, false);
 
@@ -77,6 +78,7 @@ public class TenderChatService {
 
     @Transactional(readOnly = true)
     public List<ChatResponse> history(Long tenderId, Authentication authentication) {
+        requireTenderChatAccess(getTender(tenderId), authentication);
         User user = getUser(authentication);
         return conversationRepository.findByTenderIdAndUserIdOrderByCreatedAtAsc(tenderId, user.getId()).stream()
                 .map(ChatResponse::from)
@@ -85,6 +87,7 @@ public class TenderChatService {
 
     @Transactional
     public void clearHistory(Long tenderId, Authentication authentication) {
+        requireTenderChatAccess(getTender(tenderId), authentication);
         User user = getUser(authentication);
         conversationRepository.deleteByTenderIdAndUserId(tenderId, user.getId());
     }
@@ -101,8 +104,23 @@ public class TenderChatService {
     }
 
     private Tender getTender(Long tenderId) {
-        return tenderRepository.findById(tenderId)
+        Tender tender = tenderRepository.findById(tenderId)
                 .orElseThrow(() -> new IllegalArgumentException("Tender not found."));
+        return tender;
+    }
+
+    private void requireTenderChatAccess(Tender tender, Authentication authentication) {
+        if (!"DRAFT".equalsIgnoreCase(tender.getStatus() == null ? "" : tender.getStatus())) {
+            return;
+        }
+        boolean isAdmin = authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
+        boolean isOwner = authentication != null
+                && tender.getOwnerEmail() != null
+                && tender.getOwnerEmail().equalsIgnoreCase(authentication.getName());
+        if (!isAdmin && !isOwner) {
+            throw new IllegalArgumentException("You cannot access this tender draft.");
+        }
     }
 
     private User getUser(Authentication authentication) {

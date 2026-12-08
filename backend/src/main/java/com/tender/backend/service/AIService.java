@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tender.backend.config.AIConfig;
 import com.tender.backend.model.Tender;
+import com.tender.backend.repository.TenderDocumentRepository;
 import java.io.EOFException;
 import java.io.InterruptedIOException;
 import java.net.ConnectException;
@@ -24,6 +25,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
@@ -42,11 +44,23 @@ public class AIService {
     private final AIConfig aiConfig;
     private final ObjectMapper objectMapper;
     private final ObjectProvider<ChatClient.Builder> chatClientBuilder;
+    private final TenderDocumentRepository tenderDocumentRepository;
 
     public AIService(AIConfig aiConfig, ObjectMapper objectMapper, ObjectProvider<ChatClient.Builder> chatClientBuilder) {
+        this(aiConfig, objectMapper, chatClientBuilder, null);
+    }
+
+    @Autowired
+    public AIService(
+            AIConfig aiConfig,
+            ObjectMapper objectMapper,
+            ObjectProvider<ChatClient.Builder> chatClientBuilder,
+            TenderDocumentRepository tenderDocumentRepository
+    ) {
         this.aiConfig = aiConfig;
         this.objectMapper = objectMapper;
         this.chatClientBuilder = chatClientBuilder;
+        this.tenderDocumentRepository = tenderDocumentRepository;
     }
 
     public ProviderAnalysis analyzeTender(Tender tender) {
@@ -507,6 +521,12 @@ public class AIService {
 
     private String buildAnalysisPrompt(Tender tender) {
         return """
+                 You are analyzing an official tender document. Use only information present in the
+                 tender fields and extracted document text. Do not invent eligibility requirements,
+                 deadlines, amounts, documents, experience requirements, turnover, or risks.
+                 Distinguish explicit requirements, inferred risks, and unspecified information.
+                 If tender fields conflict with document text, prefer the official document and identify the conflict.
+
                 Analyze this tender and return one valid JSON object with exactly these keys:
                 summary: string,
                 opportunityScore: integer 0-100,
@@ -527,6 +547,9 @@ public class AIService {
     private String buildChatPrompt(Tender tender, String userMessage, List<String> history) {
         return """
                 You are NexTender AI, a practical tender analyst. Answer the user's question using the tender data.
+                Treat extracted tender document text as the primary source for document-derived facts.
+                Do not invent requirements or facts. If the answer is not in the tender data or document,
+                state that it is not specified.
                 Keep the response concise, specific, and useful. Return JSON: {"answer":"..."}.
 
                 Tender:
@@ -559,6 +582,8 @@ public class AIService {
                 Eligibility: %s
                 Documents: %s
                 Description: %s
+                Extracted tender document text:
+                %s
                 """.formatted(
                 tender.getId(),
                 tender.getReferenceNo(),
@@ -575,8 +600,26 @@ public class AIService {
                 tender.getContact(),
                 tender.getEligibility(),
                 tender.getDocuments(),
-                tender.getDescription()
+                tender.getDescription(),
+                documentContext(tender)
         );
+    }
+
+    private String documentContext(Tender tender) {
+        if (tender == null || tender.getId() == null || tenderDocumentRepository == null) {
+            return "No tender document text is available.";
+        }
+        String context = tenderDocumentRepository.findByTender_IdOrderByUploadedAtDesc(tender.getId()).stream()
+                .filter(document -> "EXTRACTED".equals(document.getExtractionStatus()))
+                .filter(document -> document.getExtractedText() != null && !document.getExtractedText().isBlank())
+                .map(document -> "Document " + document.getFileName() + ":\n" + document.getExtractedText())
+                .limit(5)
+                .reduce((left, right) -> left + "\n\n" + right)
+                .orElse("No tender document text is available.");
+        if (context.length() > 30_000) {
+            return context.substring(0, 30_000);
+        }
+        return context;
     }
 
     private String stripCodeFence(String value) {

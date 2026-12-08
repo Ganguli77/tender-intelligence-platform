@@ -12,6 +12,7 @@ import java.time.LocalTime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/admin")
@@ -120,10 +122,19 @@ public class AdminController {
 
     @PostMapping("/tenders")
     public TenderResponse createTender(@Valid @RequestBody TenderRequest request, java.security.Principal principal) {
+        if (request.status() != null && "CLOSED".equalsIgnoreCase(request.status().trim())) {
+            throw new IllegalArgumentException("Use the close operation to close a tender");
+        }
         Tender tender = new Tender();
         copyTender(request, tender);
+        tender.setStatus(request.status());
         tender.setOwnerEmail(principal.getName());
         applyDefaults(tender);
+        if ("PUBLISHED".equals(tender.getStatus())
+                && tender.getDeadline() != null
+                && tender.getDeadline().isBefore(LocalDate.now())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Expired tenders cannot be published");
+        }
         return TenderResponse.from(tenderRepository.save(tender));
     }
 
@@ -210,7 +221,6 @@ public class AdminController {
         target.setAmountValue(source.amountValue());
         target.setAmount(source.amount());
         target.setBidSecurity(source.bidSecurity());
-        target.setStatus(source.status());
         target.setPublishedDate(source.publishedDate());
         target.setDeadline(source.deadline());
         target.setContact(source.contact());
@@ -222,7 +232,16 @@ public class AdminController {
     }
 
     private void applyDefaults(Tender tender) {
-        if (tender.getStatus() == null || tender.getStatus().isBlank()) tender.setStatus("Open");
+        if (tender.getStatus() == null || tender.getStatus().isBlank()) {
+            tender.setStatus("Open");
+        } else {
+            String status = tender.getStatus().trim().toUpperCase();
+            tender.setStatus(switch (status) {
+                case "ACTIVE", "OPEN" -> "Open";
+                case "DRAFT", "PUBLISHED", "CLOSED" -> status;
+                default -> "Open";
+            });
+        }
         if (tender.getBuyerType() == null || tender.getBuyerType().isBlank()) tender.setBuyerType("Government");
         if (tender.getPublishedDate() == null) tender.setPublishedDate(LocalDate.now());
         if (tender.getAmountValue() == null) tender.setAmountValue(0L);

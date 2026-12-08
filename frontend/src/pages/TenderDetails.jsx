@@ -17,6 +17,7 @@ import {
   ShieldAlert,
   Sparkles,
   Tags,
+  Upload,
 } from "lucide-react";
 import AIAnalysisPanel from "../components/AIAnalysisPanel";
 import RecommendationCard from "../components/RecommendationCard";
@@ -29,7 +30,15 @@ import {
   getTenderAiAnalysis,
   getTenderRecommendations,
   saveTender,
+  getTenderDocuments,
+  uploadTenderDocument,
+  deleteTenderDocument,
+  downloadTenderDocument,
+  publishTenderById,
+  closeTenderById,
+  getMyTenders,
 } from "../api/tenders";
+import { useAuth } from "../context/useAuth";
 import "./TenderPages.css";
 import "./TenderMarketplace.css";
 import "./TenderDetailsRedesign.css";
@@ -134,6 +143,7 @@ function DeadlineFact({ deadline }) {
 export default function TenderDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { isAdmin } = useAuth();
   const [tender, setTender] = useState(null);
   const [analysis, setAnalysis] = useState(null);
   const [recommendation, setRecommendation] = useState(null);
@@ -144,6 +154,9 @@ export default function TenderDetails() {
   const [loading, setLoading] = useState(true);
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisVersion, setAnalysisVersion] = useState(0);
+  const [officialDocuments, setOfficialDocuments] = useState([]);
+  const [documentUploading, setDocumentUploading] = useState(false);
+  const [canManageTender, setCanManageTender] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -162,6 +175,18 @@ export default function TenderDetails() {
         const tenderData = await getTender(id);
         if (!mounted) return;
         setTender(tenderData);
+
+        const [documentResult, ownedResult] = await Promise.allSettled([
+          getTenderDocuments(id),
+          getMyTenders(),
+        ]);
+        if (!mounted) return;
+        if (documentResult.status === "fulfilled") setOfficialDocuments(documentResult.value);
+        if (ownedResult.status === "fulfilled") {
+          setCanManageTender(isAdmin || ownedResult.value.some((owned) => String(owned.id) === String(id)));
+        } else {
+          setCanManageTender(isAdmin);
+        }
 
         const [analysisResult, recommendationsResult] = await Promise.allSettled([
           getTenderAiAnalysis(id),
@@ -192,7 +217,7 @@ export default function TenderDetails() {
     return () => {
       mounted = false;
     };
-  }, [id]);
+  }, [id, isAdmin]);
 
   const handleSaveTender = async () => {
     setStatus("Saving tender...");
@@ -233,6 +258,62 @@ export default function TenderDetails() {
       setAnalysisError("AI analysis is temporarily unavailable. Showing the available tender information.");
     } finally {
       setAnalyzing(false);
+    }
+  };
+
+  const refreshDocuments = async () => {
+    try {
+      setOfficialDocuments(await getTenderDocuments(id));
+    } catch {
+      setStatus("Unable to load tender documents.");
+    }
+  };
+
+  const handleDocumentUpload = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setDocumentUploading(true);
+    try {
+      await uploadTenderDocument(id, file);
+      await refreshDocuments();
+      setStatus("Tender document uploaded.");
+    } catch (uploadError) {
+      setStatus(uploadError.message || "Unable to upload this document.");
+    } finally {
+      setDocumentUploading(false);
+      event.target.value = "";
+    }
+  };
+
+  const handleDocumentDelete = async (documentId) => {
+    if (!window.confirm("Delete this tender document?")) return;
+    try {
+      await deleteTenderDocument(id, documentId);
+      await refreshDocuments();
+      setStatus("Tender document deleted.");
+    } catch (deleteError) {
+      setStatus(deleteError.message || "Unable to delete this document.");
+    }
+  };
+
+  const handlePublish = async () => {
+    try {
+      const updated = await publishTenderById(id);
+      setTender(updated);
+      setStatus("Tender published.");
+    } catch (publishError) {
+      setStatus(publishError.message || "Unable to publish this tender.");
+    }
+  };
+
+  const handleClose = async () => {
+    if (!window.confirm("Close this tender? It will no longer accept bids.")) return;
+    try {
+      const updated = await closeTenderById(id);
+      setTender(updated);
+      setStatus("Tender closed.");
+    } catch (closeError) {
+      setStatus(closeError.message || "Unable to close this tender.");
     }
   };
 
@@ -325,6 +406,17 @@ export default function TenderDetails() {
                   Official portal <ArrowUpRight size={16} />
                 </a>
               )}
+              {canManageTender && (
+                <button className="td-button td-button--quiet" type="button" onClick={() => navigate(`/tenders/${id}/edit`)}>
+                  Edit tender
+                </button>
+              )}
+              {canManageTender && String(tender.status).toUpperCase() === "DRAFT" && (
+                <button className="td-button td-button--secondary" type="button" onClick={handlePublish}>Publish</button>
+              )}
+              {canManageTender && !["CLOSED"].includes(String(tender.status).toUpperCase()) && (
+                <button className="td-button td-button--quiet" type="button" onClick={handleClose}>Close tender</button>
+              )}
             </div>
             {status && <p className="td-feedback" role="status">{status}</p>}
           </div>
@@ -371,6 +463,7 @@ export default function TenderDetails() {
         <nav className="td-section-nav" aria-label="Tender detail sections">
           <a href="#overview">Overview</a>
           <a href="#requirements">Eligibility & documents</a>
+          <a href="#official-documents">Official PDFs</a>
           <a href="#ai-analysis">AI analysis & chat</a>
           <a href="#response">Respond to tender</a>
         </nav>
@@ -438,6 +531,54 @@ export default function TenderDetails() {
               <p className="td-qualification-note">
                 Confirm each listed criterion against your organization’s credentials before deciding to bid.
               </p>
+            </section>
+
+            <section className="td-panel" id="official-documents">
+              <div className="td-section-heading">
+                <div>
+                  <span className="td-kicker">Tender files</span>
+                  <h2>Official Tender Documents</h2>
+                </div>
+                <FileText size={19} />
+              </div>
+              {canManageTender && (
+                <label className="td-document-upload">
+                  <Upload size={16} />
+                  {documentUploading ? "Uploading..." : "Upload PDF"}
+                  <input type="file" accept="application/pdf,.pdf" onChange={handleDocumentUpload} disabled={documentUploading} />
+                </label>
+              )}
+              {officialDocuments.length ? (
+                <div className="td-document-cards">
+                  {officialDocuments.map((document) => {
+                    const sizeMb = document.fileSize / (1024 * 1024);
+                    const sizeLabel = sizeMb >= 1 ? `${sizeMb.toFixed(1)} MB` : `${Math.max(1, Math.round(document.fileSize / 1024))} KB`;
+                    const statusLabel = document.extractionStatus === "EXTRACTED"
+                      ? "Text extracted"
+                      : document.extractionStatus === "NOT_TEXT_EXTRACTABLE"
+                        ? "Text extraction unavailable"
+                        : document.extractionStatus === "FAILED"
+                          ? "Text extraction failed"
+                          : "Processing";
+                    return (
+                      <article className="td-document-card" key={document.id}>
+                        <FileText size={20} />
+                        <div>
+                          <strong>{document.fileName}</strong>
+                          <span>{sizeLabel} · {statusLabel}</span>
+                        </div>
+                        <div className="td-document-actions">
+                          <button type="button" onClick={() => downloadTenderDocument(id, document.id, document.fileName, true)}>Read</button>
+                          <button type="button" onClick={() => downloadTenderDocument(id, document.id, document.fileName, false)}>Download</button>
+                          {canManageTender && <button type="button" onClick={() => handleDocumentDelete(document.id)}>Delete</button>}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="td-empty-copy">No official tender documents have been uploaded.</p>
+              )}
             </section>
 
             {(hasValue(tender.contact) || hasValue(tender.contactEmail) || hasValue(tender.contactPhone) || hasValue(tender.website)) && (
