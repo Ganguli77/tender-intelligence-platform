@@ -61,6 +61,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/users/register", "/api/users/login").permitAll()
                         .requestMatchers("/h2-console/**").permitAll()
                         .requestMatchers("/api/ai/status").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/bids/my").authenticated()
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/tenders/mine",

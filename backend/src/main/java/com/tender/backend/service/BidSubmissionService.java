@@ -1,6 +1,7 @@
 package com.tender.backend.service;
 
 import com.tender.backend.dto.BidSubmissionRequest;
+import com.tender.backend.dto.MyBidResponse;
 import com.tender.backend.model.BidDocument;
 import com.tender.backend.model.BidPermissionRequest;
 import com.tender.backend.model.BidSubmission;
@@ -14,7 +15,12 @@ import com.tender.backend.repository.UserRepository;
 import java.io.IOException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.Set;
+import io.jsonwebtoken.Claims;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -122,6 +128,74 @@ public class BidSubmissionService {
     @Transactional(readOnly = true)
     public List<BidSubmission> getForTender(Long tenderId) {
         return bidSubmissionRepository.findByTender_IdOrderBySubmittedAtDesc(tenderId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<MyBidResponse> getMyBids(Authentication authentication) {
+        User bidder = resolveAuthenticatedUser(authentication);
+        Set<String> identities = new LinkedHashSet<>();
+        addOwnedIdentity(identities, bidder, bidder.getEmail());
+        addOwnedIdentity(identities, bidder, bidder.getUsername());
+
+        if (identities.isEmpty()) {
+            return List.of();
+        }
+
+        return bidSubmissionRepository.findBySupplierIdentitiesWithTenderAndDocuments(identities).stream()
+                .map(MyBidResponse::from)
+                .toList();
+    }
+
+    private User resolveAuthenticatedUser(Authentication authentication) {
+        if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication is required");
+        }
+
+        if (authentication.getDetails() instanceof Claims claims) {
+            Object userId = claims.get("id");
+            if (userId instanceof Number number) {
+                return userRepository.findById(number.longValue())
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Authenticated account was not found"));
+            }
+
+            Object email = claims.get("email");
+            if (email instanceof String emailAddress && !emailAddress.isBlank()) {
+                return userRepository.findByEmailIgnoreCase(emailAddress.trim())
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Authenticated account was not found"));
+            }
+
+            return userRepository.findByUsernameIgnoreCase(authentication.getName().trim())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Authenticated account was not found"));
+        }
+
+        return userRepository.findByIdentifier(authentication.getName().trim())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Authenticated account was not found"));
+    }
+
+    private void addOwnedIdentity(Set<String> identities, User bidder, String candidate) {
+        if (candidate == null || candidate.isBlank()) {
+            return;
+        }
+
+        String normalized = candidate.trim().toLowerCase(Locale.ROOT);
+        Optional<User> emailOwner = userRepository.findByEmailIgnoreCase(candidate.trim());
+        Optional<User> usernameOwner = userRepository.findByUsernameIgnoreCase(candidate.trim());
+        boolean belongsToBidder = emailOwner
+                .filter(user -> user.getId().equals(bidder.getId()))
+                .isPresent()
+                || usernameOwner
+                .filter(user -> user.getId().equals(bidder.getId()))
+                .isPresent();
+        boolean claimedByAnotherAccount = emailOwner
+                .filter(user -> !user.getId().equals(bidder.getId()))
+                .isPresent()
+                || usernameOwner
+                .filter(user -> !user.getId().equals(bidder.getId()))
+                .isPresent();
+
+        if (belongsToBidder && !claimedByAnotherAccount) {
+            identities.add(normalized);
+        }
     }
 
     @Transactional(readOnly = true)

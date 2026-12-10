@@ -249,6 +249,12 @@ export async function getMyTenders() {
   return Array.isArray(data) ? data.map(normalizeTender) : [];
 }
 
+export async function getMyBids() {
+  const response = await fetch(`${API_BASE_URL}/bids/my`, { headers: getAuthHeaders() });
+  const data = await parseResponse(response);
+  return Array.isArray(data) ? data : [];
+}
+
 export async function submitTenderBid(tenderId, submission, files = []) {
   const formData = new FormData();
   formData.append("submission", new Blob([JSON.stringify(submission)], { type: "application/json" }));

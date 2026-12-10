@@ -90,6 +90,10 @@ export default function ProfileDropdown({ onNavigate }) {
               <BriefcaseBusiness size={16} />
               My Tenders
             </button>
+            <button type="button" role="menuitem" onClick={() => handleNavigate("/my-bids")}>
+              <BriefcaseBusiness size={16} />
+              My Bids
+            </button>
             <button type="button" role="menuitem" onClick={() => handleNavigate("/alerts")}>
               <Bell size={16} />
               Alerts

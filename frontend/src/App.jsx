@@ -16,6 +16,7 @@ import HomePage from "./pages/HomePage";
 import LoginPage from "./pages/LoginPage";
 import Notifications from "./pages/Notifications";
 import MyTenders from "./pages/MyTenders";
+import MyBids from "./pages/MyBids";
 import RegisterPage from "./pages/RegisterPage";
 import SavedTenders from "./pages/SavedTenders";
 import TenderDetails from "./pages/TenderDetails";
@@ -47,6 +48,7 @@ export default function App() {
                   <Route path="/tenders/:id" element={<TenderDetails />} />
                   <Route path="/saved-tenders" element={<SavedTenders />} />
                   <Route path="/my-tenders" element={<MyTenders />} />
+                  <Route path="/my-bids" element={<MyBids />} />
                   <Route path="/tenders/add" element={<AddTenderPage />} />
                   <Route path="/tenders/:id/edit" element={<AddTenderPage />} />
                   <Route path="/alerts" element={<Alerts />} />
