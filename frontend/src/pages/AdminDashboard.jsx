@@ -1,8 +1,13 @@
-import { AlertTriangle, CalendarClock, FileClock, Plus, RefreshCw, ShieldCheck, Trash2, UsersRound } from "lucide-react";
+import { AlertTriangle, CalendarClock, Check, FileClock, Plus, RefreshCw, ShieldCheck, Trash2, UsersRound, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api, { getApiErrorMessage } from "../services/api";
-import { closeTenderById, publishTenderById } from "../api/tenders";
+import {
+  closeTenderById,
+  getBidPermissionRequests,
+  publishTenderById,
+  reviewBidPermissionRequest,
+} from "../api/tenders";
 import "./AdminDashboard.css";
 
 const emptyDashboard = {
@@ -27,6 +32,11 @@ function isPastDeadline(value) {
   return !Number.isNaN(deadline.getTime()) && deadline < today;
 }
 
+function canApprovePermission(tender) {
+  const status = String(tender.status || "").trim().toUpperCase();
+  return status !== "DRAFT" && status !== "CLOSED" && !isPastDeadline(tender.deadline);
+}
+
 export default function AdminDashboard() {
   const navigate = useNavigate();
   const [dashboard, setDashboard] = useState(emptyDashboard);
@@ -35,6 +45,10 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [permissionRequestsByTender, setPermissionRequestsByTender] = useState({});
+  const [openRequestsTenderId, setOpenRequestsTenderId] = useState(null);
+  const [permissionRequestsLoading, setPermissionRequestsLoading] = useState(false);
+  const [permissionActionId, setPermissionActionId] = useState(null);
 
   const loadDashboard = useCallback(async ({ background = false, ignoreRef } = {}) => {
     if (background) {
@@ -136,6 +150,45 @@ export default function AdminDashboard() {
       await loadDashboard({ background: true });
     } catch (actionError) {
       setError(getApiErrorMessage(actionError, "Unable to close tender."));
+    }
+  }
+
+  async function togglePermissionRequests(tenderId) {
+    if (openRequestsTenderId === tenderId) {
+      setOpenRequestsTenderId(null);
+      return;
+    }
+
+    setOpenRequestsTenderId(tenderId);
+    if (Object.prototype.hasOwnProperty.call(permissionRequestsByTender, tenderId)) return;
+
+    setPermissionRequestsLoading(true);
+    setError("");
+    try {
+      const requests = await getBidPermissionRequests(tenderId);
+      setPermissionRequestsByTender((current) => ({ ...current, [tenderId]: requests }));
+    } catch (requestError) {
+      setError(getApiErrorMessage(requestError, "Unable to load bid permission requests."));
+    } finally {
+      setPermissionRequestsLoading(false);
+    }
+  }
+
+  async function reviewPermissionRequest(tenderId, requestId, decision) {
+    setPermissionActionId(requestId);
+    setError("");
+    try {
+      const updatedRequest = await reviewBidPermissionRequest(tenderId, requestId, decision);
+      setPermissionRequestsByTender((current) => ({
+        ...current,
+        [tenderId]: (current[tenderId] || []).map((request) =>
+          request.id === requestId ? updatedRequest : request
+        ),
+      }));
+    } catch (reviewError) {
+      setError(getApiErrorMessage(reviewError, "Unable to update this permission request."));
+    } finally {
+      setPermissionActionId(null);
     }
   }
 
@@ -264,9 +317,32 @@ export default function AdminDashboard() {
                         {["PUBLISHED", "OPEN", "ACTIVE"].includes(String(tender.status || "OPEN").trim().toUpperCase()) && (
                           <button className="admin-mini-button" type="button" onClick={() => closeTender(tender.id)}>Close</button>
                         )}
+                        {tender.submissionMode === "PLATFORM" ? (
+                          <button className="admin-mini-button" type="button" onClick={() => togglePermissionRequests(tender.id)}>
+                            {openRequestsTenderId === tender.id ? "Hide requests" : "Bid permission requests"}
+                          </button>
+                        ) : null}
                         <button className="admin-icon-danger" type="button" onClick={() => deleteTender(tender.id)} title="Delete tender">
                           <Trash2 size={15} />
                         </button>
+                        {openRequestsTenderId === tender.id ? (
+                          <div className="admin-request-list">
+                            {permissionRequestsLoading ? <p>Loading permission requests...</p> : null}
+                            {!permissionRequestsLoading && !permissionRequestsByTender[tender.id]?.length ? <p>No permission requests for this tender.</p> : null}
+                            {permissionRequestsByTender[tender.id]?.map((request) => (
+                              <div className="admin-request-item" key={request.id}>
+                                <span><strong>{request.requesterName || "Tender user"}</strong> · {request.requesterEmail || "Account email unavailable"}</span>
+                                <span className="admin-role">{request.status}</span>
+                                {request.status === "PENDING" ? (
+                                  <>
+                                    {canApprovePermission(tender) ? <button className="admin-mini-button" type="button" disabled={permissionActionId === request.id} onClick={() => reviewPermissionRequest(tender.id, request.id, "approve")}><Check size={14} /> Approve</button> : <small>Tender is closed or expired.</small>}
+                                    <button className="admin-mini-button" type="button" disabled={permissionActionId === request.id} onClick={() => reviewPermissionRequest(tender.id, request.id, "reject")}><X size={14} /> Reject</button>
+                                  </>
+                                ) : null}
+                              </div>
+                            ))}
+                          </div>
+                        ) : null}
                       </td>
                     </tr>
                   ))

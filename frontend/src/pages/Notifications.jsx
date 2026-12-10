@@ -45,7 +45,17 @@ export default function Notifications() {
           <article className={`notification-item ${notification.read ? "is-read" : "is-unread"}`} key={notification.id}>
             <span className="notification-item-icon"><FileText size={19} /></span>
             <div className="notification-item-copy"><strong>{notification.title}</strong><p>{notification.message}</p><time>{notification.createdAt ? new Date(notification.createdAt).toLocaleString("en-IN") : ""}</time></div>
-            <div className="notification-item-actions"><Link to="/my-tenders" onClick={() => handleRead(notification)}>Review bids</Link>{!notification.read ? <button type="button" title="Mark as read" aria-label="Mark notification as read" onClick={() => handleRead(notification)}><CheckCheck size={17} /></button> : null}</div>
+            <div className="notification-item-actions">
+              <Link
+                to={notification.title?.toLowerCase().includes("bid permission") && !notification.title?.toLowerCase().includes("requested")
+                  ? `/tenders/${notification.tenderId}`
+                  : "/my-tenders"}
+                onClick={() => handleRead(notification)}
+              >
+                {notification.title?.toLowerCase().includes("bid permission") ? "Review request" : "Review bids"}
+              </Link>
+              {!notification.read ? <button type="button" title="Mark as read" aria-label="Mark notification as read" onClick={() => handleRead(notification)}><CheckCheck size={17} /></button> : null}
+            </div>
           </article>
         ))}
       </section>

@@ -2,11 +2,15 @@ package com.tender.backend.service;
 
 import com.tender.backend.dto.BidSubmissionRequest;
 import com.tender.backend.model.BidDocument;
+import com.tender.backend.model.BidPermissionRequest;
 import com.tender.backend.model.BidSubmission;
 import com.tender.backend.model.Tender;
+import com.tender.backend.model.User;
 import com.tender.backend.model.UserNotification;
+import com.tender.backend.repository.BidPermissionRequestRepository;
 import com.tender.backend.repository.BidSubmissionRepository;
 import com.tender.backend.repository.UserNotificationRepository;
+import com.tender.backend.repository.UserRepository;
 import java.io.IOException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -25,28 +29,38 @@ public class BidSubmissionService {
     private static final int MAX_FILES = 5;
 
     private final BidSubmissionRepository bidSubmissionRepository;
+    private final BidPermissionRequestRepository bidPermissionRequestRepository;
     private final UserNotificationRepository notificationRepository;
+    private final UserRepository userRepository;
 
-    public BidSubmissionService(BidSubmissionRepository bidSubmissionRepository, UserNotificationRepository notificationRepository) {
+    public BidSubmissionService(
+            BidSubmissionRepository bidSubmissionRepository,
+            BidPermissionRequestRepository bidPermissionRequestRepository,
+            UserNotificationRepository notificationRepository,
+            UserRepository userRepository
+    ) {
         this.bidSubmissionRepository = bidSubmissionRepository;
+        this.bidPermissionRequestRepository = bidPermissionRequestRepository;
         this.notificationRepository = notificationRepository;
+        this.userRepository = userRepository;
     }
 
     @Transactional
     public BidSubmission submit(Tender tender, String supplierEmail, BidSubmissionRequest request, List<MultipartFile> files) {
-        String status = tender.getStatus() == null ? "" : tender.getStatus().trim();
-        if ("DRAFT".equalsIgnoreCase(status) || "CLOSED".equalsIgnoreCase(status)
-                || tender.getDeadline() != null && tender.getDeadline().isBefore(LocalDate.now())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "This tender is closed");
-        }
-        if (!"PLATFORM".equalsIgnoreCase(tender.getSubmissionMode())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "This tender accepts bids through its official external portal");
-        }
-        if (tender.getDeadline() != null && tender.getDeadline().isBefore(LocalDate.now())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "The submission deadline has passed");
-        }
+        validateTenderEligibility(tender);
         if (bidSubmissionRepository.findByTender_IdAndSupplierEmail(tender.getId(), supplierEmail).isPresent()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Your organization has already submitted a bid for this tender");
+        }
+
+        User supplier = userRepository.findByIdentifier(supplierEmail)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "An approved bid permission request is required"));
+        boolean approved = bidPermissionRequestRepository.existsByTender_IdAndRequester_IdAndStatus(
+                tender.getId(),
+                supplier.getId(),
+                BidPermissionRequest.Status.APPROVED
+        );
+        if (!approved) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "An approved bid permission request is required");
         }
 
         List<MultipartFile> uploadedFiles = files == null ? List.of() : files.stream().filter(file -> !file.isEmpty()).toList();
@@ -89,6 +103,20 @@ public class BidSubmissionService {
             notificationRepository.save(notification);
         }
         return saved;
+    }
+
+    public static void validateTenderEligibility(Tender tender) {
+        String status = tender.getStatus() == null ? "" : tender.getStatus().trim();
+        if ("DRAFT".equalsIgnoreCase(status) || "CLOSED".equalsIgnoreCase(status)
+                || tender.getDeadline() != null && tender.getDeadline().isBefore(LocalDate.now())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This tender is closed");
+        }
+        if (!"PLATFORM".equalsIgnoreCase(tender.getSubmissionMode())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This tender accepts bids through its official external portal");
+        }
+        if (tender.getDeadline() != null && tender.getDeadline().isBefore(LocalDate.now())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "The submission deadline has passed");
+        }
     }
 
     @Transactional(readOnly = true)

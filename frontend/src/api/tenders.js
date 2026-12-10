@@ -268,6 +268,44 @@ export async function getTenderSubmissions(tenderId) {
   return Array.isArray(data) ? data : [];
 }
 
+export async function getBidPermissionRequest(tenderId) {
+  const response = await fetch(`${TENDERS_URL}/${tenderId}/bid-permission`, {
+    headers: getAuthHeaders(),
+  });
+  if (response.status === 204) return null;
+  return parseResponse(response);
+}
+
+export async function createBidPermissionRequest(tenderId) {
+  const response = await fetch(`${TENDERS_URL}/${tenderId}/bid-permission-requests`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+  });
+  return parseResponse(response);
+}
+
+export async function getBidPermissionRequests(tenderId) {
+  const response = await fetch(`${TENDERS_URL}/${tenderId}/bid-permission-requests`, {
+    headers: getAuthHeaders(),
+  });
+  const data = await parseResponse(response);
+  return Array.isArray(data) ? data : [];
+}
+
+export async function reviewBidPermissionRequest(tenderId, requestId, decision) {
+  if (!["approve", "reject"].includes(decision)) {
+    throw new Error("Unsupported bid permission decision.");
+  }
+  const response = await fetch(
+    `${TENDERS_URL}/${tenderId}/bid-permission-requests/${requestId}/${decision}`,
+    {
+      method: "PUT",
+      headers: getAuthHeaders(),
+    },
+  );
+  return parseResponse(response);
+}
+
 export async function downloadBidDocument(tenderId, submissionId, documentId, fileName) {
   const response = await fetch(`${TENDERS_URL}/${tenderId}/submissions/${submissionId}/documents/${documentId}`, {
     headers: getAuthHeaders(),

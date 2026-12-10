@@ -61,7 +61,13 @@ public class SecurityConfig {
                         .requestMatchers("/api/users/register", "/api/users/login").permitAll()
                         .requestMatchers("/h2-console/**").permitAll()
                         .requestMatchers("/api/ai/status").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/tenders/mine", "/api/tenders/*/submissions/**").authenticated()
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/tenders/mine",
+                                "/api/tenders/*/submissions/**",
+                                "/api/tenders/*/bid-permission",
+                                "/api/tenders/*/bid-permission-requests"
+                        ).authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/tenders/*/submissions").authenticated()
                         .requestMatchers("/api/notifications/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/tenders/**").permitAll()

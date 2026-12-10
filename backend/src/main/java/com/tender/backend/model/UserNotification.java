@@ -23,7 +23,7 @@ public class UserNotification {
     private Long tenderId;
     private Long submissionId;
     @Column(name = "is_read", nullable = false)
-    private boolean read;
+    private boolean read = false;
     private LocalDateTime createdAt;
 
     @PrePersist
