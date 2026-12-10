@@ -47,14 +47,18 @@ export default function Notifications() {
             <div className="notification-item-copy"><strong>{notification.title}</strong><p>{notification.message}</p><time>{notification.createdAt ? new Date(notification.createdAt).toLocaleString("en-IN") : ""}</time></div>
             <div className="notification-item-actions">
               <Link
-                to={notification.title?.trim().toLowerCase() === "bid permission requested" && /^[1-9]\d*$/.test(String(notification.tenderId ?? "").trim())
-                  ? `/my-tenders?tenderId=${encodeURIComponent(notification.tenderId)}&section=permission-requests`
-                  : notification.title?.toLowerCase().includes("bid permission") && !notification.title?.toLowerCase().includes("requested")
-                    ? `/tenders/${notification.tenderId}`
-                    : "/my-tenders"}
+                to={["bid under review", "bid accepted", "bid rejected"].includes(notification.title?.trim().toLowerCase())
+                  ? "/my-bids"
+                  : notification.title?.trim().toLowerCase() === "bid permission requested" && /^[1-9]\d*$/.test(String(notification.tenderId ?? "").trim())
+                    ? `/my-tenders?tenderId=${encodeURIComponent(notification.tenderId)}&section=permission-requests`
+                    : notification.title?.toLowerCase().includes("bid permission") && !notification.title?.toLowerCase().includes("requested")
+                      ? `/tenders/${notification.tenderId}`
+                      : "/my-tenders"}
                 onClick={() => handleRead(notification)}
               >
-                {notification.title?.toLowerCase().includes("bid permission") ? "Review request" : "Review bids"}
+                {["bid under review", "bid accepted", "bid rejected"].includes(notification.title?.trim().toLowerCase())
+                  ? "View bid"
+                  : notification.title?.toLowerCase().includes("bid permission") ? "Review request" : "Review bids"}
               </Link>
               {!notification.read ? <button type="button" title="Mark as read" aria-label="Mark notification as read" onClick={() => handleRead(notification)}><CheckCheck size={17} /></button> : null}
             </div>

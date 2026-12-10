@@ -61,7 +61,7 @@ export default function MyBids() {
         <section className="phase6-card-grid" aria-label="Submitted bids">
           {bids.map((bid) => (
             <article className="phase6-tender-card" key={bid.id}>
-              <span>{bid.status || "Submitted"}</span>
+              <span>Status: {bid.status || "Submitted"}</span>
               <h2>{bid.tenderTitle}</h2>
               <p>{bid.tenderLocation || "Location not specified"}</p>
               <p><strong>Bid amount:</strong> {formatAmount(bid.amountValue)}</p>

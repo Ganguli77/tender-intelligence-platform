@@ -178,6 +178,54 @@
   white-space: nowrap;
 }
 
+[data-theme="light"] .user-profile-page {
+  color: var(--color-text);
+  background: var(--page-gradient);
+}
+
+[data-theme="light"] .user-profile-page .profile-card,
+[data-theme="light"] .user-profile-page .applications-card,
+[data-theme="light"] .user-profile-page .application-card {
+  border-color: var(--color-border);
+  background: var(--color-surface);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.07);
+  backdrop-filter: none;
+}
+
+[data-theme="light"] .user-profile-page .application-card {
+  background: linear-gradient(145deg, #ffffff, #f3f7fb);
+}
+
+[data-theme="light"] .user-profile-page :is(.profile-info h1, .applications-head h2, .application-card h3) {
+  color: var(--color-text);
+}
+
+[data-theme="light"] .user-profile-page :is(.profile-info p, .application-card p, .application-meta small) {
+  color: var(--color-text-muted);
+}
+
+[data-theme="light"] .user-profile-page :is(.profile-info span, .applications-head span) {
+  color: var(--color-primary-strong);
+}
+
+[data-theme="light"] .user-profile-page .profile-info strong,
+[data-theme="light"] .user-profile-page .application-meta span {
+  border: 1px solid rgba(2, 132, 199, 0.2);
+  color: #075985;
+  background: rgba(2, 132, 199, 0.08);
+}
+
+[data-theme="light"] .user-profile-page .applications-head button {
+  border-color: #147d64;
+  color: #ffffff;
+  background: #147d64;
+}
+
+[data-theme="light"] .user-profile-page .applications-head button:focus-visible {
+  outline: 3px solid rgba(2, 132, 199, 0.32);
+  outline-offset: 2px;
+}
+
 @media (max-width: 860px) {
   .application-grid {
     grid-template-columns: 1fr;

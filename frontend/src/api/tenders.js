@@ -274,6 +274,15 @@ export async function getTenderSubmissions(tenderId) {
   return Array.isArray(data) ? data : [];
 }
 
+export async function updateBidSubmissionStatus(tenderId, submissionId, status) {
+  const response = await fetch(`${TENDERS_URL}/${tenderId}/submissions/${submissionId}/status`, {
+    method: "PUT",
+    headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify({ status }),
+  });
+  return parseResponse(response);
+}
+
 export async function getBidPermissionRequest(tenderId) {
   const response = await fetch(`${TENDERS_URL}/${tenderId}/bid-permission`, {
     headers: getAuthHeaders(),

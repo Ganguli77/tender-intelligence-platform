@@ -1655,6 +1655,37 @@
   font-weight: 700;
 }
 
+[data-theme="light"] .tender-details {
+  --td-line: rgba(15, 23, 42, 0.14);
+  --td-panel: linear-gradient(145deg, #ffffff, #f3f7fb);
+  --td-raised: #eef4f8;
+  --td-muted: #526174;
+  --td-text: var(--color-text);
+  --td-glow: rgba(2, 132, 199, 0.08);
+}
+
+[data-theme="light"] .tender-details .td-hero,
+[data-theme="light"] .tender-details .td-panel {
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.07);
+}
+
+[data-theme="light"] .tender-details .td-hero__decision,
+[data-theme="light"] .tender-details .td-fact,
+[data-theme="light"] .tender-details .td-document-card,
+[data-theme="light"] .tender-details .td-ai-metric,
+[data-theme="light"] .tender-details .td-ai-summary,
+[data-theme="light"] .tender-details .td-ai-block,
+[data-theme="light"] .tender-details .td-ai-recommendation,
+[data-theme="light"] .tender-details .td-ai-actions {
+  box-shadow: none;
+}
+
+[data-theme="light"] .tender-details :is(.td-button, .td-document-actions button, .td-document-upload):focus-visible,
+[data-theme="light"] .tender-details :is(a, input, textarea, select):focus-visible {
+  outline: 3px solid rgba(2, 132, 199, 0.35);
+  outline-offset: 2px;
+}
+
 @media (max-width: 720px) {
   .td-document-card {
     grid-template-columns: auto minmax(0, 1fr);

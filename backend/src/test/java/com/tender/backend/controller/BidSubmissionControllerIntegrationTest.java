@@ -1,7 +1,9 @@
 package com.tender.backend.controller;
 
 import static org.hamcrest.Matchers.hasSize;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -10,8 +12,10 @@ import com.tender.backend.model.BidDocument;
 import com.tender.backend.model.BidSubmission;
 import com.tender.backend.model.Tender;
 import com.tender.backend.model.User;
+import com.tender.backend.model.UserNotification;
 import com.tender.backend.repository.BidSubmissionRepository;
 import com.tender.backend.repository.TenderRepository;
+import com.tender.backend.repository.UserNotificationRepository;
 import com.tender.backend.repository.UserRepository;
 import com.tender.backend.security.JwtService;
 import java.time.LocalDate;
@@ -23,6 +27,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.test.web.servlet.ResultActions;
 
 @AutoConfigureMockMvc
 @SpringBootTest
@@ -40,6 +45,9 @@ class BidSubmissionControllerIntegrationTest {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private UserNotificationRepository notificationRepository;
 
     @Autowired
     private JwtService jwtService;
@@ -149,6 +157,153 @@ class BidSubmissionControllerIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void tenderOwnerCanMoveBidThroughReviewAndBidderReceivesCanonicalEmailNotifications() throws Exception {
+        User owner = user("status-owner", "status-owner@example.com", "USER");
+        User bidder = user("status-bidder", "status-bidder@example.com", "USER");
+        Tender tender = tender("Status Tender", "Pune", owner.getEmail());
+        BidSubmission bid = submission(tender, bidder.getUsername(), LocalDateTime.now(), false);
+
+        updateStatus(tender.getId(), bid.getId(), owner, "Under Review")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("Under Review"));
+
+        UserNotification underReview = notificationRepository
+                .findByRecipientEmailOrderByCreatedAtDesc(bidder.getEmail()).get(0);
+        assertEquals("Bid under review", underReview.getTitle());
+        assertEquals("Your bid for Status Tender is now under review.", underReview.getMessage());
+        assertEquals(tender.getId(), underReview.getTenderId());
+        assertEquals(bid.getId(), underReview.getSubmissionId());
+
+        mockMvc.perform(get("/api/notifications").header("Authorization", bearer(bidder)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].recipientEmail").value(bidder.getEmail()))
+                .andExpect(jsonPath("$[0].title").value("Bid under review"));
+
+        updateStatus(tender.getId(), bid.getId(), owner, "Accepted")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("Accepted"));
+
+        UserNotification accepted = notificationRepository
+                .findByRecipientEmailOrderByCreatedAtDesc(bidder.getEmail()).get(0);
+        assertEquals("Bid accepted", accepted.getTitle());
+        assertEquals("Your bid for Status Tender has been accepted.", accepted.getMessage());
+        assertEquals(tender.getId(), accepted.getTenderId());
+        assertEquals(bid.getId(), accepted.getSubmissionId());
+        assertEquals("Accepted", bidSubmissionRepository.findById(bid.getId()).orElseThrow().getStatus());
+        mockMvc.perform(get("/api/bids/my").header("Authorization", bearer(bidder)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].status").value("Accepted"));
+
+        User secondBidder = user("review-reject-bidder", "review-reject@example.com", "USER");
+        BidSubmission rejectedBid = submission(tender, secondBidder.getUsername(), LocalDateTime.now().minusMinutes(1), false);
+        updateStatus(tender.getId(), rejectedBid.getId(), owner, "Under Review")
+                .andExpect(status().isOk());
+        updateStatus(tender.getId(), rejectedBid.getId(), owner, "Rejected")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("Rejected"));
+        UserNotification rejected = notificationRepository
+                .findByRecipientEmailOrderByCreatedAtDesc(secondBidder.getEmail()).get(0);
+        assertEquals("Bid rejected", rejected.getTitle());
+        assertEquals("Your bid for Status Tender has been rejected.", rejected.getMessage());
+    }
+
+    @Test
+    void ownerCanDecideDirectlyFromSubmittedAndTerminalStatesCannotChange() throws Exception {
+        User owner = user("direct-owner", "direct-owner@example.com", "USER");
+        User bidder = user("direct-bidder", "direct-bidder@example.com", "USER");
+        User secondBidder = user("second-direct-bidder", "second-direct-bidder@example.com", "USER");
+        Tender tender = tender("Direct Decision Tender", "Delhi", owner.getEmail());
+        BidSubmission acceptedBid = submission(tender, bidder.getEmail(), LocalDateTime.now(), false);
+        BidSubmission rejectedBid = submission(tender, secondBidder.getEmail(), LocalDateTime.now().minusMinutes(1), false);
+
+        updateStatus(tender.getId(), acceptedBid.getId(), owner, "Accepted")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("Accepted"));
+        updateStatus(tender.getId(), rejectedBid.getId(), owner, "Rejected")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("Rejected"));
+
+        updateStatus(tender.getId(), acceptedBid.getId(), owner, "Rejected")
+                .andExpect(status().isConflict());
+        updateStatus(tender.getId(), rejectedBid.getId(), owner, "Accepted")
+                .andExpect(status().isConflict());
+        updateStatus(tender.getId(), acceptedBid.getId(), owner, "Under Review")
+                .andExpect(status().isConflict());
+        assertEquals("Accepted", bidSubmissionRepository.findById(acceptedBid.getId()).orElseThrow().getStatus());
+        assertEquals("Rejected", bidSubmissionRepository.findById(rejectedBid.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    void onlyTenderOwnerCanChangeBidStatusAndClientSuppliedOwnerIdentityIsIgnored() throws Exception {
+        User owner = user("owner-only", "owner-only@example.com", "USER");
+        User bidder = user("bidder-only", "bidder-only@example.com", "USER");
+        User anotherBidder = user("another-bidder-only", "another-bidder-only@example.com", "USER");
+        User otherUser = user("other-only", "other-only@example.com", "USER");
+        User admin = user("admin-only", "admin-only@example.com", "ADMIN");
+        Tender tender = tender("Owner Only Tender", "Surat", owner.getEmail());
+        BidSubmission bid = submission(tender, bidder.getEmail(), LocalDateTime.now(), false);
+        BidSubmission anotherBid = submission(tender, anotherBidder.getEmail(), LocalDateTime.now().minusMinutes(1), false);
+        String forgedOwnerPayload = "{\"status\":\"Accepted\",\"ownerEmail\":\"" + owner.getEmail()
+                + "\",\"username\":\"" + owner.getUsername() + "\",\"userId\":" + owner.getId() + "}";
+
+        updateStatusWithBody(tender.getId(), bid.getId(), bidder, forgedOwnerPayload)
+                .andExpect(status().isForbidden());
+        updateStatus(tender.getId(), anotherBid.getId(), bidder, "Accepted")
+                .andExpect(status().isForbidden());
+        updateStatus(tender.getId(), bid.getId(), otherUser, "Accepted")
+                .andExpect(status().isForbidden());
+        updateStatus(tender.getId(), bid.getId(), admin, "Accepted")
+                .andExpect(status().isForbidden());
+        Tender adminOwnedTender = tender("Admin-Owned Tender", "Surat", admin.getEmail());
+        BidSubmission adminOwnedBid = submission(adminOwnedTender, bidder.getEmail(), LocalDateTime.now(), false);
+        updateStatus(adminOwnedTender.getId(), adminOwnedBid.getId(), admin, "Accepted")
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/tenders/{tenderId}/submissions/{submissionId}/status", tender.getId(), bid.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"Accepted\"}"))
+                .andExpect(status().isForbidden());
+
+        assertEquals("Submitted", bidSubmissionRepository.findById(bid.getId()).orElseThrow().getStatus());
+        assertEquals("Submitted", bidSubmissionRepository.findById(anotherBid.getId()).orElseThrow().getStatus());
+        assertEquals("Submitted", bidSubmissionRepository.findById(adminOwnedBid.getId()).orElseThrow().getStatus());
+        assertEquals(0, notificationRepository.findByRecipientEmailOrderByCreatedAtDesc(bidder.getEmail()).size());
+    }
+
+    @Test
+    void rejectsCrossTenderSubmissionIdWithoutChangingStatusOrNotifyingBidder() throws Exception {
+        User ownerA = user("tender-a-owner", "tender-a-owner@example.com", "USER");
+        User bidder = user("cross-tender-bidder", "cross-tender-bidder@example.com", "USER");
+        Tender tenderA = tender("Tender A", "A", ownerA.getEmail());
+        Tender tenderB = tender("Tender B", "B", "tender-b-owner@example.com");
+        BidSubmission bidB = submission(tenderB, bidder.getEmail(), LocalDateTime.now(), false);
+
+        updateStatus(tenderA.getId(), bidB.getId(), ownerA, "Accepted")
+                .andExpect(status().isNotFound());
+
+        assertEquals("Submitted", bidSubmissionRepository.findById(bidB.getId()).orElseThrow().getStatus());
+        assertEquals(0, notificationRepository.findByRecipientEmailOrderByCreatedAtDesc(bidder.getEmail()).size());
+    }
+
+    @Test
+    void rejectsUnknownStatusAndUnderReviewCannotReturnToSubmitted() throws Exception {
+        User owner = user("transition-owner", "transition-owner@example.com", "USER");
+        User bidder = user("transition-bidder", "transition-bidder@example.com", "USER");
+        Tender tender = tender("Transition Tender", "Nashik", owner.getEmail());
+        BidSubmission bid = submission(tender, bidder.getEmail(), LocalDateTime.now(), false);
+
+        updateStatus(tender.getId(), bid.getId(), owner, "UNDER_REVIEW")
+                .andExpect(status().isBadRequest());
+        assertEquals("Submitted", bidSubmissionRepository.findById(bid.getId()).orElseThrow().getStatus());
+        assertEquals(0, notificationRepository.findByRecipientEmailOrderByCreatedAtDesc(bidder.getEmail()).size());
+
+        updateStatus(tender.getId(), bid.getId(), owner, "Under Review")
+                .andExpect(status().isOk());
+        updateStatus(tender.getId(), bid.getId(), owner, "Submitted")
+                .andExpect(status().isConflict());
+        assertEquals("Under Review", bidSubmissionRepository.findById(bid.getId()).orElseThrow().getStatus());
+    }
+
     private User user(String username, String email, String role) {
         User user = new User();
         user.setName(username);
@@ -196,5 +351,17 @@ class BidSubmissionControllerIntegrationTest {
 
     private String bearer(User user) {
         return "Bearer " + jwtService.generateToken(user);
+    }
+
+    private ResultActions updateStatus(Long tenderId, Long submissionId, User actor, String status) throws Exception {
+        return updateStatusWithBody(tenderId, submissionId, actor,
+                "{\"status\":\"" + status + "\"}");
+    }
+
+    private ResultActions updateStatusWithBody(Long tenderId, Long submissionId, User actor, String body) throws Exception {
+        return mockMvc.perform(put("/api/tenders/{tenderId}/submissions/{submissionId}/status", tenderId, submissionId)
+                .header("Authorization", bearer(actor))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
     }
 }

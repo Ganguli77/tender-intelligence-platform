@@ -7,6 +7,7 @@ import {
   getMyTenders,
   getTenderSubmissions,
   reviewBidPermissionRequest,
+  updateBidSubmissionStatus,
 } from "../api/tenders";
 import "./TenderPublishing.css";
 
@@ -38,6 +39,9 @@ export default function MyTenders() {
   const [downloadError, setDownloadError] = useState("");
   const [permissionError, setPermissionError] = useState("");
   const [permissionActionId, setPermissionActionId] = useState(null);
+  const [bidStatusActionId, setBidStatusActionId] = useState(null);
+  const [bidStatusError, setBidStatusError] = useState("");
+  const [bidStatusSuccessId, setBidStatusSuccessId] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -106,6 +110,27 @@ export default function MyTenders() {
     }
   };
 
+  const handleBidStatusUpdate = async (tenderId, submissionId, status) => {
+    if (bidStatusActionId !== null) return;
+    setBidStatusError("");
+    setBidStatusSuccessId(null);
+    setBidStatusActionId(submissionId);
+    try {
+      const updatedSubmission = await updateBidSubmissionStatus(tenderId, submissionId, status);
+      setTenders((current) => current.map((tender) => tender.id !== tenderId ? tender : {
+        ...tender,
+        submissions: tender.submissions.map((submission) =>
+          submission.id === submissionId ? { ...submission, ...updatedSubmission } : submission
+        ),
+      }));
+      setBidStatusSuccessId(submissionId);
+    } catch (updateError) {
+      setBidStatusError(updateError.message || "Unable to update this bid status.");
+    } finally {
+      setBidStatusActionId(null);
+    }
+  };
+
   return (
     <main className="tender-publishing-page organizer-workspace">
       <header className="publishing-heading organizer-heading">
@@ -119,6 +144,7 @@ export default function MyTenders() {
       {error ? <p className="publishing-error" role="alert">{error}</p> : null}
       {downloadError ? <p className="publishing-error" role="alert">{downloadError}</p> : null}
       {permissionError ? <p className="publishing-error" role="alert">{permissionError}</p> : null}
+      {bidStatusError ? <p className="publishing-error" role="alert">{bidStatusError}</p> : null}
       {loading ? <p className="workspace-empty">Loading your tenders...</p> : null}
       {!loading && !error && tenders.length === 0 ? (
         <section className="workspace-empty"><Inbox size={30} /><h2>No tenders published yet</h2><p>Publish your first opportunity to let suppliers find and respond to it.</p><Link to="/tenders/add">Create a tender</Link></section>
@@ -144,9 +170,26 @@ export default function MyTenders() {
                 {tender.submissions.map((submission) => (
                   <section className="workspace-submission" key={submission.id}>
                     <div className="workspace-submission-heading"><div><strong>{submission.supplierOrganization}</strong><span>{submission.contactName} · {submission.contactEmail}</span></div><small>{formatDate(submission.submittedAt)}</small></div>
+                    <p className="workspace-bid-status"><strong>Status:</strong> <span>{submission.status || "Submitted"}</span></p>
                     {submission.amountValue != null ? <p className="workspace-proposal-amount">Proposed amount: INR {Number(submission.amountValue).toLocaleString("en-IN")}</p> : null}
                     <p className="workspace-proposal">{submission.proposal}</p>
                     {submission.documents?.length ? <div className="workspace-documents">{submission.documents.map((document) => <button type="button" key={document.id} onClick={() => handleDownload(tender.id, submission, document)}><FileDown size={15} /> {document.fileName}</button>)}</div> : null}
+                    {submission.status === "Submitted" ? (
+                      <div className="workspace-review-actions">
+                        <button type="button" disabled={bidStatusActionId !== null} onClick={() => handleBidStatusUpdate(tender.id, submission.id, "Under Review")}>Under Review</button>
+                        <button type="button" disabled={bidStatusActionId !== null} onClick={() => handleBidStatusUpdate(tender.id, submission.id, "Accepted")}><Check size={15} /> Accept</button>
+                        <button type="button" disabled={bidStatusActionId !== null} onClick={() => handleBidStatusUpdate(tender.id, submission.id, "Rejected")}><X size={15} /> Reject</button>
+                        {bidStatusActionId === submission.id ? <small role="status">Updating status...</small> : null}
+                      </div>
+                    ) : null}
+                    {submission.status === "Under Review" ? (
+                      <div className="workspace-review-actions">
+                        <button type="button" disabled={bidStatusActionId !== null} onClick={() => handleBidStatusUpdate(tender.id, submission.id, "Accepted")}><Check size={15} /> Accept</button>
+                        <button type="button" disabled={bidStatusActionId !== null} onClick={() => handleBidStatusUpdate(tender.id, submission.id, "Rejected")}><X size={15} /> Reject</button>
+                        {bidStatusActionId === submission.id ? <small role="status">Updating status...</small> : null}
+                      </div>
+                    ) : null}
+                    {bidStatusSuccessId === submission.id ? <p className="workspace-status-success" role="status">Bid status updated and bidder notified.</p> : null}
                   </section>
                 ))}
               </div>

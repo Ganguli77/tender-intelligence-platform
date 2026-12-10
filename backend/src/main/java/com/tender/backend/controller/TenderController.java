@@ -4,6 +4,7 @@ import com.tender.backend.dto.TenderRequest;
 import com.tender.backend.dto.TenderResponse;
 import com.tender.backend.dto.BidSubmissionRequest;
 import com.tender.backend.dto.BidSubmissionResponse;
+import com.tender.backend.dto.BidStatusUpdateRequest;
 import com.tender.backend.dto.TenderDocumentResponse;
 import com.tender.backend.model.BidDocument;
 import com.tender.backend.model.BidSubmission;
@@ -277,6 +278,18 @@ public class TenderController {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Tender not found"));
             requireTenderManager(tender, authentication);
             return bidSubmissionService.getForTender(id).stream().map(BidSubmissionResponse::from).toList();
+            }
+
+            @PutMapping("/{id}/submissions/{submissionId}/status")
+            @Transactional
+            public ResponseEntity<BidSubmissionResponse> updateBidSubmissionStatus(
+                @PathVariable Long id,
+                @PathVariable Long submissionId,
+                @Valid @RequestBody BidStatusUpdateRequest request,
+                Authentication authentication
+            ) {
+            BidSubmission updated = bidSubmissionService.updateStatus(id, submissionId, request, authentication);
+            return ResponseEntity.ok(BidSubmissionResponse.from(updated));
             }
 
             @GetMapping("/{id}/submissions/{submissionId}/documents/{documentId}")

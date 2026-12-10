@@ -1,6 +1,7 @@
 package com.tender.backend.service;
 
 import com.tender.backend.dto.BidSubmissionRequest;
+import com.tender.backend.dto.BidStatusUpdateRequest;
 import com.tender.backend.dto.MyBidResponse;
 import com.tender.backend.model.BidDocument;
 import com.tender.backend.model.BidPermissionRequest;
@@ -33,6 +34,10 @@ public class BidSubmissionService {
 
     private static final long MAX_FILE_SIZE = 10L * 1024 * 1024;
     private static final int MAX_FILES = 5;
+    private static final String SUBMITTED = "Submitted";
+    private static final String UNDER_REVIEW = "Under Review";
+    private static final String ACCEPTED = "Accepted";
+    private static final String REJECTED = "Rejected";
 
     private final BidSubmissionRepository bidSubmissionRepository;
     private final BidPermissionRequestRepository bidPermissionRequestRepository;
@@ -128,6 +133,102 @@ public class BidSubmissionService {
     @Transactional(readOnly = true)
     public List<BidSubmission> getForTender(Long tenderId) {
         return bidSubmissionRepository.findByTender_IdOrderBySubmittedAtDesc(tenderId);
+    }
+
+    @Transactional
+    public BidSubmission updateStatus(
+            Long tenderId,
+            Long submissionId,
+            BidStatusUpdateRequest request,
+            Authentication authentication
+    ) {
+        BidSubmission submission = bidSubmissionRepository.findById(submissionId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Bid submission not found"));
+        Tender tender = submission.getTender();
+        if (tender == null || !tenderId.equals(tender.getId())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Bid submission not found for this tender");
+        }
+
+        User actor = resolveAuthenticatedUser(authentication);
+        boolean isPlatformAdmin = authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
+        if (isPlatformAdmin || !isTenderOwner(actor, tender.getOwnerEmail())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the tender owner can update bid status");
+        }
+
+        String nextStatus = request.status();
+        if (!isAllowedBidStatus(nextStatus)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a valid bid status");
+        }
+        if (!isAllowedStatusTransition(submission.getStatus(), nextStatus)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This bid status transition is not allowed");
+        }
+
+        User bidder = userRepository.findByIdentifier(submission.getSupplierEmail())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Bidder account could not be resolved"));
+        if (bidder.getEmail() == null || bidder.getEmail().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Bidder account email is unavailable");
+        }
+
+        submission.setStatus(nextStatus);
+        BidSubmission saved = bidSubmissionRepository.save(submission);
+
+        UserNotification notification = new UserNotification();
+        notification.setRecipientEmail(bidder.getEmail());
+        notification.setTitle(notificationTitle(nextStatus));
+        notification.setMessage(notificationMessage(nextStatus, tender.getTitle()));
+        notification.setTenderId(tender.getId());
+        notification.setSubmissionId(saved.getId());
+        notificationRepository.save(notification);
+
+        return saved;
+    }
+
+    private boolean isAllowedBidStatus(String status) {
+        return SUBMITTED.equals(status) || UNDER_REVIEW.equals(status)
+                || ACCEPTED.equals(status) || REJECTED.equals(status);
+    }
+
+    private boolean isTenderOwner(User actor, String ownerIdentity) {
+        if (ownerIdentity == null || ownerIdentity.isBlank()) {
+            return false;
+        }
+        String identity = ownerIdentity.trim();
+        Optional<User> emailOwner = userRepository.findByEmailIgnoreCase(identity);
+        Optional<User> usernameOwner = userRepository.findByUsernameIgnoreCase(identity);
+        boolean belongsToActor = emailOwner.filter(user -> user.getId().equals(actor.getId())).isPresent()
+                || usernameOwner.filter(user -> user.getId().equals(actor.getId())).isPresent();
+        boolean claimedByAnotherAccount = emailOwner.filter(user -> !user.getId().equals(actor.getId())).isPresent()
+                || usernameOwner.filter(user -> !user.getId().equals(actor.getId())).isPresent();
+        return belongsToActor && !claimedByAnotherAccount;
+    }
+
+    private boolean isAllowedStatusTransition(String currentStatus, String nextStatus) {
+        if (SUBMITTED.equals(currentStatus)) {
+            return UNDER_REVIEW.equals(nextStatus) || ACCEPTED.equals(nextStatus) || REJECTED.equals(nextStatus);
+        }
+        if (UNDER_REVIEW.equals(currentStatus)) {
+            return ACCEPTED.equals(nextStatus) || REJECTED.equals(nextStatus);
+        }
+        return false;
+    }
+
+    private String notificationTitle(String status) {
+        return switch (status) {
+            case UNDER_REVIEW -> "Bid under review";
+            case ACCEPTED -> "Bid accepted";
+            case REJECTED -> "Bid rejected";
+            default -> throw new IllegalArgumentException("Submitted is not a review notification status");
+        };
+    }
+
+    private String notificationMessage(String status, String tenderTitle) {
+        return switch (status) {
+            case UNDER_REVIEW -> "Your bid for " + tenderTitle + " is now under review.";
+            case ACCEPTED -> "Your bid for " + tenderTitle + " has been accepted.";
+            case REJECTED -> "Your bid for " + tenderTitle + " has been rejected.";
+            default -> throw new IllegalArgumentException("Submitted is not a review notification status");
+        };
     }
 
     @Transactional(readOnly = true)

@@ -7184,3 +7184,46 @@
     color: #111827;
   }
 }
+
+[data-theme="light"] .tender-page .phase6-tender-card,
+[data-theme="light"] .tender-page .empty-state {
+  border-color: var(--color-border);
+  color: var(--color-text);
+  background: #ffffff;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.07);
+  backdrop-filter: none;
+}
+
+[data-theme="light"] .tender-page .phase6-tender-card h2 {
+  color: var(--color-text);
+}
+
+[data-theme="light"] .tender-page .phase6-tender-card > span:first-child {
+  width: fit-content;
+  border: 1px solid rgba(2, 132, 199, 0.2);
+  border-radius: 999px;
+  padding: 4px 9px;
+  color: #075985;
+  background: rgba(2, 132, 199, 0.08);
+  font-size: 0.75rem;
+}
+
+[data-theme="light"] .tender-page .phase6-tender-card :is(small, p) {
+  color: var(--color-text-muted);
+}
+
+[data-theme="light"] .tender-page .phase6-tender-card :is(a, button) {
+  border-color: var(--color-border);
+  color: #075985;
+  background: #f8fbfd;
+}
+
+[data-theme="light"] .tender-page .phase6-tender-card :is(a, button):hover {
+  border-color: rgba(2, 132, 199, 0.34);
+  color: #0c4a6e;
+  background: #eef6fb;
+}
+
+[data-theme="light"] .tender-page .phase6-status {
+  color: #166534;
+}
