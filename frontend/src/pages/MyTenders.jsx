@@ -30,7 +30,11 @@ export default function MyTenders() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [openTenderId, setOpenTenderId] = useState(null);
-  const [openRequestsTenderId, setOpenRequestsTenderId] = useState(null);
+  const [openRequestsTenderId, setOpenRequestsTenderId] = useState(() => {
+    const searchParams = new URLSearchParams(location.search);
+    const tenderId = searchParams.get("tenderId")?.trim();
+    return searchParams.get("section") === "permission-requests" && tenderId ? tenderId : null;
+  });
   const [downloadError, setDownloadError] = useState("");
   const [permissionError, setPermissionError] = useState("");
   const [permissionActionId, setPermissionActionId] = useState(null);
@@ -130,7 +134,7 @@ export default function MyTenders() {
             <div className="workspace-tender-actions">
               <Link to={`/tenders/${tender.id}`}>View listing <ArrowUpRight size={16} /></Link>
               {tender.submissionMode === "PLATFORM" ? <button type="button" onClick={() => setOpenTenderId(openTenderId === tender.id ? null : tender.id)}><Inbox size={16} /> {tender.submissions.length} submissions</button> : null}
-              {tender.submissionMode === "PLATFORM" ? <button type="button" onClick={() => setOpenRequestsTenderId(openRequestsTenderId === tender.id ? null : tender.id)}><BellRing size={16} /> {tender.permissionRequests?.length || 0} permission requests</button> : null}
+              {tender.submissionMode === "PLATFORM" ? <button type="button" onClick={() => setOpenRequestsTenderId(String(openRequestsTenderId) === String(tender.id) ? null : tender.id)}><BellRing size={16} /> {tender.permissionRequests?.length || 0} permission requests</button> : null}
               {tender.submissionMode === "EXTERNAL_LINK" && tender.officialUrl ? <a href={tender.officialUrl} target="_blank" rel="noreferrer">Official portal <ArrowUpRight size={16} /></a> : null}
             </div>
             {openTenderId === tender.id ? (
@@ -147,7 +151,7 @@ export default function MyTenders() {
                 ))}
               </div>
             ) : null}
-            {openRequestsTenderId === tender.id ? (
+            {String(openRequestsTenderId) === String(tender.id) ? (
               <div className="workspace-submissions">
                 <h3><BellRing size={17} /> Bid permission requests</h3>
                 {tender.permissionRequestError ? <p className="publishing-error" role="alert">{tender.permissionRequestError}</p> : null}
